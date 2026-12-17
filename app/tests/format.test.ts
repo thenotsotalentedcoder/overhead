@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS, KHI, withDefaults } from '../shared/defaults';
+import { aircraftLine, anchorPhrase, metricSlots, placeLine, statusLine, title } from '../web/format';
+import { decodeWx } from '../server/weather';
+import { cleanName, airlineForFlight } from '../server/logos';
+import { elevationDeg } from '../shared/geo';
+import type { Flight } from '../shared/types';
+
+const base: Flight = {
+  id: 'x', hex: null, reg: null, typeCode: null, model: null, callsign: null, flightNumber: null, airline: null, operatedBy: null,
+  origin: null, destination: null,
+  pos: { lat: 24.9, lon: 67.1, alt: 3000, gs: 200, track: 70, vs: -700, onGround: false, ts: 0, source: 'ADS-B' },
+  geom: { from: 'viewer', fromLabel: 'you', distKm: 5, bearing: 45, elevation: 10, approaching: false, closestKm: null, closestInSec: null },
+  phase: null, times: null, photo: null, pinned: false, rank: 3, rankReason: 'airborne',
+};
+const S = structuredClone(DEFAULT_SETTINGS);
+const allText = (...xs: unknown[]) => JSON.stringify(xs);
+
+describe('missing fields never print placeholders', () => {
+  it('a flight with no identity, route or type produces no "null"/"undefined"', () => {
+    const t = title(base, S.display, false);
+    const out = allText(t, aircraftLine(base, S.display), placeLine(null, S.display), anchorPhrase(base, S), statusLine(base, S.display), metricSlots(base, S, 0));
+    expect(out).not.toMatch(/null"|undefined|NaN|N\/A|Unknown/);
+  });
+  it('falls back to registration when there is no flight number or airline (cargo charters)', () => {
+    const f = { ...base, reg: 'EX-47002', model: 'Boeing 747-412(BCF)' };
+    expect(title(f, S.display, false).strong).toBe('EX-47002');
+  });
+});
+
+describe('status', () => {
+  it('overhead gives height and where to look', () => {
+    const f = { ...base, rankReason: 'overhead', pos: { ...base.pos, alt: 4890 }, geom: { ...base.geom, bearing: 45, elevation: 40 } };
+    expect(statusLine(f, S.display)).toBe('Overhead now · 4,900 ft · look northeast');
+  });
+  it('incoming says when and from where', () => {
+    const f = { ...base, rankReason: 'incoming', geom: { ...base.geom, bearing: 270, closestInSec: 100, approaching: true } };
+    expect(statusLine(f, S.display)).toBe('Heading your way · about 2 minutes · from the west');
+  });
+});
+
+describe('anchor wording', () => {
+  const dxb = { iata: 'DXB', icao: 'OMDB', name: 'Dubai International', city: 'Dubai', country: 'UAE', cc: 'ae', lat: 25.25, lon: 55.36, tz: 'Asia/Dubai' };
+  it('arriving / departing relative to the anchor', () => {
+    expect(anchorPhrase({ ...base, origin: dxb, destination: KHI }, S)).toBe('Arriving from Dubai');
+    expect(anchorPhrase({ ...base, origin: KHI, destination: dxb }, S)).toBe('Departing to Dubai');
+    expect(anchorPhrase({ ...base, origin: dxb, destination: { ...dxb, iata: 'DOH', icao: 'OTHH', city: 'Doha' } }, S)).toBeNull();
+  });
+});
+
+describe('settings', () => {
+  it('withDefaults keeps a cleared anchor and fills new fields', () => {
+    const s = withDefaults({ tracking: { anchor: null }, display: { layout: 'retro' } });
+    expect(s.tracking.anchor).toBeNull();
+    expect(s.display.layout).toBe('retro');
+    expect(s.display.units.speed).toBe('kt');
+  });
+});
+
+describe('data hygiene', () => {
+  it('strips livery notes from airline names', () => {
+    expect(cleanName('Qatar Airways (25 Years of Excellence Sticker)')).toBe('Qatar Airways');
+  });
+  it('marketing airline comes from the flight number, operator is credited', () => {
+    const r = airlineForFlight('EY296', { icao: 'GJT', name: 'GetJet Airlines', iata: 'GW' });
+    expect(r.airline?.name).toBe('Etihad Airways');
+    expect(r.operatedBy).toBe('GetJet Airlines');
+    const same = airlineForFlight('QR604', { icao: 'QTR', name: 'Qatar Airways', iata: 'QR' });
+    expect(same.operatedBy).toBeNull();
+  });
+  it('decodes METAR weather groups', () => {
+    expect(decodeWx('HZ')).toBe('Haze');
+    expect(decodeWx('-RA')).toBe('Light rain');
+    expect(decodeWx('TSRA')).toBe('Thunderstorm rain');
+    expect(decodeWx('SHRA')).toBe('Rain showers');
+    expect(decodeWx('VCFG')).toBe('Fog nearby');
+  });
+  it('elevation angle accounts for the curve of the Earth', () => {
+    expect(elevationDeg(2, 4900)).toBeGreaterThan(36);
+    expect(elevationDeg(300, 20000)).toBeLessThan(0); // 300 km away at FL200 is below the horizon
+    expect(elevationDeg(300, 35000)).toBeLessThan(1); // and barely above it at FL350
+  });
+});

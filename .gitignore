@@ -1,0 +1,22 @@
+# dependencies & builds
+node_modules/
+dist/
+.wrangler/
+
+# generated data (rebuilt by `npm install` → scripts/build-data.mjs)
+app/data/
+app/.cache/
+
+# personal / runtime — never commit
+app/config.local.json
+app/user-data/
+.env
+.env.*
+*.log
+.server.log
+
+# local artefacts
+app/screens/
+mockup/
+tools/
+.claude/

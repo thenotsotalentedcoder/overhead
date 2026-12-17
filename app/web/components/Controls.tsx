@@ -1,0 +1,65 @@
+import { useEffect, useRef } from 'react';
+import { useStore } from '../state';
+import type { DisplaySettings } from '../../shared/types';
+
+const LAYOUTS: DisplaySettings['layout'][] = ['classic', 'technical', 'journey', 'retro', 'strips'];
+const LAYOUT_NAME: Record<string, string> = { classic: 'Classic', technical: 'Technical', journey: 'Journey', retro: 'Retro LED', strips: 'Flight strips' };
+
+/** Hidden during playback; any tap, pointer move or key shows it for 5 s. */
+export function Controls() {
+  const visible = useStore(s => s.controlsVisible);
+  const paused = useStore(s => s.paused);
+  const settings = useStore(s => s.settings);
+  const open = useStore(s => s.settingsOpen);
+  const set = useStore(s => s.set);
+  const timer = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    const show = () => {
+      if (useStore.getState().settingsOpen) return;
+      set({ controlsVisible: true });
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => set({ controlsVisible: false }), 5000);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (useStore.getState().settingsOpen) { if (e.key === 'Escape') set({ settingsOpen: false, draft: null }); return; }
+      if (e.target instanceof HTMLInputElement) return;
+      if (e.key === 's' || e.key === 'S') { openSettings(); return; }
+      if (e.key === ' ') { e.preventDefault(); set({ paused: !useStore.getState().paused }); }
+      if (e.key === 'ArrowRight') (window as any).__next?.();
+      if (e.key === 'f' || e.key === 'F') toggleFull();
+      show();
+    };
+    let lastMove = 0;
+    const onMove = (e: PointerEvent) => { if (e.pointerType === 'mouse' && Date.now() - lastMove < 300) return; lastMove = Date.now(); show(); };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerdown', show);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerdown', show); window.removeEventListener('keydown', onKey); };
+  }, [set]);
+
+  const openSettings = () => {
+    const st = useStore.getState();
+    st.set({ settingsOpen: true, controlsVisible: false, draft: structuredClone(st.settings) });
+  };
+  const toggleFull = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen?.().catch(() => {});
+  };
+  const cycleLayout = () => {
+    const i = LAYOUTS.indexOf(settings.display.layout);
+    const next = LAYOUTS[(i + 1) % LAYOUTS.length];
+    useStore.getState().apply({ ...settings, display: { ...settings.display, layout: next } });
+  };
+
+  if (open) return null;
+  return (
+    <nav className={`controls ${visible ? 'show' : ''}`} aria-label="Display controls" aria-hidden={!visible}>
+      <button onClick={openSettings}>Settings</button>
+      <button onClick={cycleLayout}>Layout: {LAYOUT_NAME[settings.display.layout]}</button>
+      <button onClick={() => set({ paused: !paused })}>{paused ? 'Resume rotation' : 'Pause rotation'}</button>
+      <button onClick={() => (window as any).__next?.()}>Next aircraft</button>
+      <button onClick={toggleFull}>Full screen</button>
+    </nav>
+  );
+}
