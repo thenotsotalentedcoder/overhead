@@ -270,10 +270,5 @@ img { display: block; }
 }
 .radio-mark.tx { color: var(--ink-1); }
 .radio-mark.tap { color: var(--ink-2); font-size: max(13px, calc(var(--u) * 2.4)); }
-.rm-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 1em; }
-.rm-meter i { width: 3px; height: 100%; background: currentColor; opacity: .18; transition: opacity .12s linear; }
-.rm-meter i:nth-child(1) { height: 35%; } .rm-meter i:nth-child(2) { height: 55%; } .rm-meter i:nth-child(3) { height: 75%; } .rm-meter i:nth-child(4) { height: 90%; }
-.rm-meter i.on { opacity: 1; }
+.rm-wave { width: max(64px, calc(var(--u) * 10)); height: max(14px, calc(var(--u) * 2.4)); color: inherit; display: block; }
 .layout-retro .radio-mark { text-transform: uppercase; font-weight: 700; }
-.layout-retro .rm-meter i { width: 4px; height: 4px !important; border-radius: 50%; align-self: center; }
-.reduced .rm-meter i { transition: none; }

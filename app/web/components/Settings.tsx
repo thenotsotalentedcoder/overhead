@@ -135,13 +135,16 @@ function FollowSearch({ onAdd, disabled }: { onAdd: (p: FollowPin) => void; disa
 function RadioSettings({ d, up }: { d: S['display']; up: (fn: (s: S) => void) => void }) {
   const v = useRadio();
   const a = d.audio;
-  const status =
-    !a.on ? 'Off'
-      : v.state === 'live' ? `Playing live${v.meter ? (v.transmitting ? ' · someone is talking' : ' · quiet channel') : ''}`
-        : v.state === 'connecting' ? 'Connecting…'
-          : v.state === 'needs-tap' ? 'Tap anywhere to start the sound'
-            : v.state === 'off' ? 'Paused (quiet screen or screen asleep)'
-              : `Feed unavailable · retrying${v.retryIn != null ? ` in ${v.retryIn} s` : ''}`;
+  const status = !a.on ? 'Off'
+    : v.state === 'off' ? 'Paused (quiet screen, or the screen is asleep)'
+      : v.state === 'needs-tap' ? 'Tap anywhere to start the sound'
+        : v.state === 'live' ? `Playing live${v.meter ? (v.transmitting ? ' · someone is talking' : v.quietFor != null && v.quietFor >= 60 ? ` · quiet for ${Math.floor(v.quietFor / 60)} min` : ' · quiet channel') : ''}${v.muted ? ' · muted' : ''}`
+          : v.state === 'buffering' ? 'Connected · waiting for audio from Karachi'
+            : v.state === 'connecting' || v.state === 'reconnecting' ? 'Connecting… (this feed can take a few seconds)'
+              : v.reason === 'down' ? `LiveATC's Karachi feed is down · retrying${v.retryIn != null ? ` in ${v.retryIn} s` : ''}`
+                : v.reason === 'verify' ? 'LiveATC wants to check this browser: open the feed once below, then it reconnects'
+                  : v.reason === 'offline' ? 'No internet connection'
+                    : `Can't reach the feed · retrying${v.retryIn != null ? ` in ${v.retryIn} s` : ''}`;
   return (
     <>
       <Toggle label="Play Karachi air traffic control" hint={`${FEED_LABEL} · ${FEED_DETAIL}. The channel can be silent for minutes; that's normal.`}
@@ -154,6 +157,7 @@ function RadioSettings({ d, up }: { d: S['display']; up: (fn: (s: S) => void) =>
       <Toggle label="Show the ATC mark on screen" hint="A small mark with a level meter that lights up only when someone transmits" checked={a.indicator} onChange={x => up(s => { s.display.audio.indicator = x; })} />
       <div className="row">
         <button type="button" className="btn quiet" onClick={() => getRadio().setMuted(!getRadio().isMuted())}>Mute / unmute</button>
+        {v.reason === 'verify' && <a className="btn" href="https://d.liveatc.net/opkc" target="_blank" rel="noreferrer">Open the feed to verify</a>}
         <a className="btn quiet" href={LIVEATC_PLAYER} target="_blank" rel="noreferrer">Open LiveATC's own player</a>
       </div>
     </>

@@ -2,7 +2,10 @@
 // Streams an MP3 at real-time pace (like Icecast), and can be told to fail in the ways a real feed does.
 //
 //   node scripts/fake-atc.mjs [port]            → http://127.0.0.1:8099/opkc
-//   POST /_ctl?mode=up|down|drop|stall           down = 503, drop = cut live connections, stall = stop sending bytes
+//   POST /_ctl?mode=up|down|drop|stall|challenge down = 503, drop = cut live connections, stall = stop sending bytes,
+//                                                challenge = 403 HTML page (like LiveATC's bot check)
+//   POST /_ctl?delivery=steady|jitter            jitter = audio arrives in uneven bursts 1–8 s apart (like the real feed)
+//   POST /_ctl?slowstart=0|1                     1 = first audio only after 10 s
 //   POST /_ctl?cors=1|0                          send Access-Control-Allow-Origin (lets the page draw a level meter)
 //   GET  /_state                                 current mode and listener count
 import http from 'node:http';
@@ -55,7 +58,7 @@ if (!fs.existsSync(mp3)) synthesize();
 const audio = fs.readFileSync(mp3);
 const BYTES_PER_SEC = 32000 / 8;
 
-let mode = 'up', cors = false;
+let mode = 'up', cors = false, delivery = 'steady', slowstart = false, connections = 0;
 const live = new Set();
 
 http.createServer((req, res) => {
@@ -63,16 +66,23 @@ http.createServer((req, res) => {
   if (url.pathname === '/_ctl') {
     if (url.searchParams.has('mode')) mode = url.searchParams.get('mode');
     if (url.searchParams.has('cors')) cors = url.searchParams.get('cors') === '1';
+    if (url.searchParams.has('delivery')) delivery = url.searchParams.get('delivery');
+    if (url.searchParams.has('slowstart')) slowstart = url.searchParams.get('slowstart') === '1';
+    if (url.searchParams.has('reset')) connections = 0;
     if (mode === 'drop') { for (const r of live) r.destroy(); mode = 'up'; }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-    return res.end(JSON.stringify({ mode, cors, listeners: live.size }));
+    return res.end(JSON.stringify({ mode, cors, delivery, slowstart, connections, listeners: live.size }));
   }
   if (url.pathname === '/_state') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-    return res.end(JSON.stringify({ mode, cors, listeners: live.size }));
+    return res.end(JSON.stringify({ mode, cors, delivery, slowstart, connections, listeners: live.size }));
   }
   if (url.pathname !== '/opkc') { res.writeHead(404); return res.end(); }
-  if (mode === 'down') { res.writeHead(503, { 'Content-Type': 'text/plain' }); return res.end('Feed down'); }
+  const allow = cors ? { 'Access-Control-Allow-Origin': '*' } : {};
+  if (mode === 'down') { res.writeHead(503, { 'Content-Type': 'text/plain', ...allow }); return res.end('Feed down'); }
+  // Like a Cloudflare bot check: an HTML page and no cross-origin permission.
+  if (mode === 'challenge') { res.writeHead(403, { 'Content-Type': 'text/html' }); return res.end('<html>Just a moment...</html>'); }
+  connections++;
 
   const headers = { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-cache', 'icy-name': 'OPKC Gnd/Twr/Radar (fake)', 'icy-br': '32' };
   if (cors) headers['Access-Control-Allow-Origin'] = '*';
@@ -81,8 +91,19 @@ http.createServer((req, res) => {
   // Icecast sends a few seconds of burst, then real-time pace.
   let pos = Math.floor(Math.random() * (audio.length - BYTES_PER_SEC * 10));
   const send = n => { const end = Math.min(audio.length, pos + n); res.write(audio.subarray(pos, end)); pos = end >= audio.length ? 0 : end; };
-  send(BYTES_PER_SEC * 3);
-  const timer = setInterval(() => { if (mode !== 'stall') send(BYTES_PER_SEC / 4); }, 250);
+  let owed = 0, nextBurst = Date.now() + 1000;
+  const startAt = Date.now() + (slowstart ? 10000 : 0);
+  let started = false;
+  const timer = setInterval(() => {
+    if (Date.now() < startAt) return;
+    if (!started) { started = true; send(BYTES_PER_SEC * 3); return; }
+    if (mode === 'stall') return;
+    if (delivery === 'jitter') {
+      // Same average rate as real time, but delivered in uneven clumps.
+      owed += BYTES_PER_SEC / 4;
+      if (Date.now() >= nextBurst) { send(Math.floor(owed)); owed = 0; nextBurst = Date.now() + 1000 + Math.random() * 7000; }
+    } else send(BYTES_PER_SEC / 4);
+  }, 250);
   const done = () => { clearInterval(timer); live.delete(res); };
   req.on('close', done);
   res.on('error', done);

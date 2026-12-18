@@ -50,7 +50,15 @@ export function App() {
 
   // ---- Karachi ATC radio: follows settings, screen sleep, the quiet screen and night dimming ----
   const au = s.display.audio;
-  const radioWanted = au.on && !care.sleeping && (au.keepOnIdle || hasFlights);
+  // "Only while aircraft are shown": keep playing for a minute after the last one leaves, so aircraft drifting in
+  // and out of the circle don't make the radio connect and disconnect every few seconds.
+  const [flightsRecently, setFlightsRecently] = useState(hasFlights);
+  useEffect(() => {
+    if (hasFlights) { setFlightsRecently(true); return; }
+    const t = setTimeout(() => setFlightsRecently(false), 60e3);
+    return () => clearTimeout(t);
+  }, [hasFlights]);
+  const radioWanted = au.on && !care.sleeping && (au.keepOnIdle || flightsRecently);
   useEffect(() => {
     const r = getRadio();
     if (radioWanted) r.start(); else r.stop();
@@ -58,14 +66,18 @@ export function App() {
   useEffect(() => { getRadio().setVolume(au.volume * (au.nightQuieter && care.night ? 0.5 : 1)); }, [au.volume, au.nightQuieter, care.night]);
   useEffect(() => { getRadio().setSleep(au.on ? au.sleepMin : 0); }, [au.on, au.sleepMin]);
   useEffect(() => {
-    // When the sleep timer runs out, the radio stays off (saved), instead of restarting on the next render.
-    getRadio().onSleepEnd = () => {
+    // Every on/off goes through the saved setting, so the screen, settings and sound never disagree.
+    const setOn = (on: boolean) => {
       const st = useStore.getState();
-      const off = (x: Settings) => ({ ...x, display: { ...x.display, audio: { ...x.display.audio, on: false } } });
-      st.apply(off(st.settings));
-      if (st.draft) st.set({ draft: off(st.draft) });
+      const flip = (x: Settings) => ({ ...x, display: { ...x.display, audio: { ...x.display.audio, on } } });
+      st.apply(flip(st.settings));
+      if (st.draft) st.set({ draft: flip(st.draft) });
     };
+    const r = getRadio();
+    r.onUserIntent = setOn; // media keys
+    r.onSleepEnd = () => setOn(false); // sleep timer: stays off, no restart
   }, []);
+
   const [idleAirport, setIdleAirport] = useState<AirportRef | null>(null);
 
   useEffect(() => { startNet(); void loadDeviceFromServer(); }, []);

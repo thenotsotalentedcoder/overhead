@@ -1,5 +1,9 @@
 // Karachi ATC radio. The browser plays LiveATC's Icecast stream directly (never relayed through our server).
 // Spec §5: off by default, natural pauses preserved, quiet reconnect, never a recording presented as live.
+//
+// Connection health is judged by whether audio DATA keeps arriving, not by playback pauses: LiveATC's Karachi feed
+// comes from a volunteer's receiver and arrives in uneven bursts, so the browser often pauses briefly while data
+// is still flowing. Reconnecting on those pauses (an earlier version did) throws away the buffer and causes gaps.
 import { useSyncExternalStore } from 'react';
 
 export const LIVEATC_SOURCE = 'https://d.liveatc.net/opkc';
@@ -9,30 +13,41 @@ export const FEED_DETAIL = 'Ground 121.6 · Radar 125.5 · Tower 118.3';
 
 export type RadioState =
   | 'off'
-  | 'connecting'
-  | 'live'
-  | 'reconnecting' // was live, dropped, retrying
+  | 'connecting' // starting up (first bytes can take several seconds)
+  | 'live' // connected and playing (may be a quiet channel)
+  | 'buffering' // connected, but no new audio data for a few seconds
+  | 'reconnecting' // was live, lost it, retrying
   | 'unavailable' // could not reach the feed; retrying
   | 'needs-tap'; // the browser wants a tap before it plays sound
 
+/** Why the feed is unreachable, when we can tell. */
+export type RadioReason = 'down' | 'verify' | 'offline' | null;
+
 export type RadioView = {
   state: RadioState;
-  meter: boolean; // a real level meter is available (the stream allowed our page to read it)
+  reason: RadioReason;
+  muted: boolean;
+  meter: boolean; // real audio can be read (level meter + waveform available)
   level: number; // 0..1, smoothed; 0 when no meter
   transmitting: boolean | null; // null when unknown (no meter)
+  quietFor: number | null; // seconds since the last transmission (meter only)
   retryIn: number | null; // seconds until the next attempt
   sleepAt: number | null; // epoch ms when the sleep timer stops the radio
   behind: number | null; // seconds behind the live edge
+  reconnects: number; // reconnections this session (diagnostics)
 };
 
 /** Retry schedule after a failure: 5 s, 15 s, 30 s, then every 60 s. */
 export const backoffSec = (attempt: number) => [5, 15, 30][attempt] ?? 60;
 
-/** Should we reconnect to catch up with the live edge? (Icecast buffers drift behind over time.) */
-export const tooFarBehind = (behindSec: number | null, limit = 20) => behindSec != null && behindSec > limit;
+/** Catch up with the live edge only when far behind (a bursty feed builds up a few seconds of lag normally). */
+export const tooFarBehind = (behindSec: number | null, limit = 45) => behindSec != null && behindSec > limit;
 
-const STALL_MS = 12000; // no progress for this long while playing → reconnect
-const WAITING_MS = 4000; // the browser says it ran out of data for this long → reconnect (a dropped stream)
+/** Is the connection dead? Only when no new data has arrived for `limitMs`. */
+export const dataStopped = (lastDataAt: number, now: number, limitMs = 20000) => now - lastDataAt > limitMs;
+
+const START_TIMEOUT_MS = 25000; // first audio can be slow on this feed; give it time before retrying
+const BUFFERING_AFTER_MS = 3000; // no new data this long → show "buffering" (but keep waiting)
 const TX_THRESHOLD = 0.035; // RMS above this counts as someone transmitting
 const TX_HOLD_MS = 450;
 
@@ -46,26 +61,36 @@ export class Radio {
   private attempt = 0;
   private retryTimer: number | null = null;
   private retryAt: number | null = null;
-  private lastProgress = { t: 0, at: 0 };
-  private waitingSince: number | null = null;
+  private connectedAt = 0;
+  private lastDataAt = 0;
+  private lastBufferedEnd = 0;
   private txUntil = 0;
+  private lastTxAt = 0;
   private corsMode: 'try' | 'no';
   private volume = 0.5;
   private muted = false;
   private sleepAt: number | null = null;
   private listeners = new Set<() => void>();
-  private view: RadioView = { state: 'off', meter: false, level: 0, transmitting: null, retryIn: null, sleepAt: null, behind: null };
+  private view: RadioView = {
+    state: 'off', reason: null, muted: false, meter: false, level: 0, transmitting: null, quietFor: null,
+    retryIn: null, sleepAt: null, behind: null, reconnects: 0,
+  };
+
+  /** The user turned the radio on/off from outside the app (media keys). The app saves it as a setting. */
+  onUserIntent: (on: boolean) => void = () => {};
+  /** The sleep timer ran out. The app saves the radio as off. */
   onSleepEnd: () => void = () => {};
 
   constructor(public source: string) {
-    // Remember for a day if this stream refuses cross-origin reads, so we don't retry the meter path every time.
+    // Remember for a day that this stream refuses cross-origin reads (only after confirming it plays without them).
     const c = localStorage.getItem('atc.cors');
     this.corsMode = c && Date.now() - Number(c) < 86400e3 ? 'no' : 'try';
     window.setInterval(() => this.tick(), 250);
+    window.addEventListener('online', () => { if (this.wanted && this.view.state !== 'live') { this.attempt = 0; this.connect(); } });
     if ('mediaSession' in navigator) {
-      navigator.mediaSession.setActionHandler?.('play', () => this.start());
-      navigator.mediaSession.setActionHandler?.('pause', () => this.stop());
-      navigator.mediaSession.setActionHandler?.('stop', () => this.stop());
+      navigator.mediaSession.setActionHandler?.('play', () => this.onUserIntent(true));
+      navigator.mediaSession.setActionHandler?.('pause', () => this.onUserIntent(false));
+      navigator.mediaSession.setActionHandler?.('stop', () => this.onUserIntent(false));
     }
   }
 
@@ -73,22 +98,24 @@ export class Radio {
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => this.listeners.delete(fn); };
   getView = () => this.view;
 
+  /** Idempotent: safe to call on every render where the radio should be playing. */
   start() {
     this.wanted = true;
-    if (this.audio && !this.audio.paused) return;
+    if (this.audio || this.retryTimer != null) return; // already connecting, playing or waiting to retry
     this.attempt = 0;
     this.connect();
   }
 
+  /** Idempotent. */
   stop() {
     this.wanted = false;
     this.clearRetry();
     this.teardown();
-    this.set({ state: 'off', level: 0, transmitting: null, retryIn: null, behind: null });
+    this.set({ state: 'off', reason: null, level: 0, transmitting: null, quietFor: null, retryIn: null, behind: null });
   }
 
   setVolume(v: number) { this.volume = Math.max(0, Math.min(1, v)); this.applyVolume(); }
-  setMuted(m: boolean) { this.muted = m; this.applyVolume(); }
+  setMuted(m: boolean) { this.muted = m; this.applyVolume(); this.set({ muted: m }); }
   isMuted() { return this.muted; }
 
   /** minutes = 0 clears the timer. */
@@ -99,15 +126,23 @@ export class Radio {
 
   /** Called from a tap/click: unlocks audio if the browser blocked autoplay. */
   unlock() {
-    if (this.view.state === 'needs-tap' && this.wanted) this.connect();
+    if (this.view.state === 'needs-tap' && this.wanted) { this.attempt = 0; this.connect(); }
     void this.ctx?.resume?.();
+  }
+
+  /** Fills `out` with the current waveform (−1..1). Returns false when no real audio can be read. */
+  readWaveform(out: Float32Array<ArrayBuffer>): boolean {
+    if (!this.analyser || this.view.state !== 'live') return false;
+    this.analyser.getFloatTimeDomainData(out);
+    return true;
   }
 
   // ---------- internals ----------
   private set(p: Partial<RadioView>) {
-    const next = { ...this.view, ...p };
-    if (JSON.stringify(next) === JSON.stringify(this.view)) return;
-    this.view = next;
+    let changed = false;
+    for (const k in p) if ((this.view as any)[k] !== (p as any)[k]) { changed = true; break; }
+    if (!changed) return;
+    this.view = { ...this.view, ...p };
     for (const l of this.listeners) l();
   }
 
@@ -122,8 +157,10 @@ export class Radio {
   private teardown() {
     const a = this.audio;
     this.audio = null;
-    if (a) { a.onplaying = a.onerror = a.onended = a.onwaiting = null; a.pause(); a.removeAttribute('src'); a.load(); }
-    this.waitingSince = null;
+    if (a) {
+      a.onplaying = a.onerror = a.onended = a.onprogress = null;
+      a.pause(); a.removeAttribute('src'); a.load();
+    }
     this.analyser = null;
     if (this.ctx) { void this.ctx.close().catch(() => {}); this.ctx = null; }
   }
@@ -132,47 +169,50 @@ export class Radio {
     this.clearRetry();
     this.teardown();
     if (!this.wanted) return;
+    if (this.everPlayed) this.set({ reconnects: this.view.reconnects + 1 });
     this.set({ state: this.everPlayed ? 'reconnecting' : 'connecting', retryIn: null });
 
     const a = new Audio();
     const tryMeter = this.corsMode === 'try';
     if (tryMeter) a.crossOrigin = 'anonymous';
-    a.preload = 'none';
+    a.preload = 'auto';
     // Cache-buster: always join the live stream, never a stale buffered copy.
     a.src = `${this.source}${this.source.includes('?') ? '&' : '?'}_=${Date.now()}`;
     this.audio = a;
     this.applyVolume();
+    this.connectedAt = Date.now();
+    this.lastDataAt = Date.now();
+    this.lastBufferedEnd = 0;
     let played = false;
 
-    a.onwaiting = () => { if (this.audio === a) this.waitingSince = Date.now(); };
+    a.onprogress = () => { if (this.audio === a) this.lastDataAt = Date.now(); };
     a.onplaying = () => {
-      this.waitingSince = null;
+      if (this.audio !== a) return;
       played = true;
       this.everPlayed = true;
       this.attempt = 0;
-      this.lastProgress = { t: a.currentTime, at: Date.now() };
+      this.lastDataAt = Date.now();
+      if (!tryMeter && localStorage.getItem('atc.cors') == null) localStorage.setItem('atc.cors', String(Date.now()));
       if (tryMeter && !this.analyser) this.attachMeter(a);
-      this.set({ state: 'live', meter: !!this.analyser, retryIn: null });
+      if (!this.lastTxAt) this.lastTxAt = Date.now();
+      this.set({ state: 'live', reason: null, meter: !!this.analyser, retryIn: null });
       if ('mediaSession' in navigator && 'MediaMetadata' in window) {
         navigator.mediaSession.metadata = new MediaMetadata({ title: 'Karachi ATC', artist: FEED_LABEL, album: 'Overhead' });
+        navigator.mediaSession.playbackState = 'playing';
       }
     };
     a.onerror = () => {
       if (this.audio !== a) return;
-      // A cross-origin attempt can fail only because the stream doesn't allow it: retry at once without the meter.
-      if (tryMeter && !played) {
-        this.corsMode = 'no';
-        localStorage.setItem('atc.cors', String(Date.now()));
-        this.connect();
-        return;
-      }
-      this.scheduleRetry();
+      // A cross-origin attempt that never played may only have failed because the stream refuses cross-origin
+      // reads: try once more without (no meter). The setting is remembered only if that attempt then plays.
+      if (tryMeter && !played) { this.corsMode = 'no'; this.connect(); return; }
+      this.fail(!played);
     };
-    a.onended = () => { if (this.audio === a) this.scheduleRetry(); };
+    a.onended = () => { if (this.audio === a) this.fail(false); };
 
     a.play().catch((e: DOMException) => {
       if (this.audio !== a) return;
-      if (e?.name === 'NotAllowedError') { this.set({ state: 'needs-tap' }); return; }
+      if (e?.name === 'NotAllowedError') this.set({ state: 'needs-tap' });
       // other failures surface through onerror
     });
   }
@@ -183,7 +223,7 @@ export class Radio {
       this.ctx = new Ctx();
       const src = this.ctx.createMediaElementSource(a);
       this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 1024;
+      this.analyser.fftSize = 2048;
       this.buf = new Float32Array(this.analyser.fftSize);
       src.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
@@ -193,13 +233,40 @@ export class Radio {
     }
   }
 
-  private scheduleRetry() {
+  /** The connection failed or died: back off and retry. Finds out why when it never played. */
+  private fail(neverPlayed: boolean) {
     this.teardown();
     if (!this.wanted) return;
+    // Not yet confirmed that the stream refuses cross-origin reads: keep trying the meter path on the next attempt.
+    if (localStorage.getItem('atc.cors') == null) this.corsMode = 'try';
     const wait = backoffSec(this.attempt++);
     this.retryAt = Date.now() + wait * 1000;
-    this.set({ state: this.everPlayed ? 'reconnecting' : 'unavailable', level: 0, transmitting: this.view.meter ? false : null, retryIn: wait });
-    this.retryTimer = window.setTimeout(() => this.connect(), wait * 1000);
+    this.set({
+      state: this.everPlayed ? 'reconnecting' : 'unavailable', level: 0, retryIn: wait,
+      transmitting: this.view.meter ? false : null,
+    });
+    this.retryTimer = window.setTimeout(() => { this.retryTimer = null; this.connect(); }, wait * 1000);
+    if (neverPlayed || !navigator.onLine) void this.diagnose();
+  }
+
+  /** Ask the stream server directly what's wrong (LiveATC allows our page to read its responses). */
+  private async diagnose() {
+    if (!navigator.onLine) { this.set({ reason: 'offline' }); return; }
+    const ctrl = new AbortController();
+    const t = window.setTimeout(() => ctrl.abort(), 10000);
+    try {
+      const r = await fetch(`${this.source}${this.source.includes('?') ? '&' : '?'}_=${Date.now()}`, { cache: 'no-store', signal: ctrl.signal });
+      const type = r.headers.get('content-type') ?? '';
+      ctrl.abort(); // headers are enough; don't download the stream
+      if (r.ok && /audio|mpeg|ogg|aac/.test(type)) this.set({ reason: null }); // reachable now; the retry should work
+      else if (r.status === 403 || /html/.test(type)) this.set({ reason: 'verify' });
+      else this.set({ reason: 'down' });
+    } catch (e) {
+      // A bot-check page carries no cross-origin permission, so the browser hides it as a network error.
+      if (!(e instanceof DOMException && e.name === 'AbortError')) this.set({ reason: navigator.onLine ? 'verify' : 'offline' });
+    } finally {
+      window.clearTimeout(t);
+    }
   }
 
   private tick() {
@@ -207,23 +274,30 @@ export class Radio {
     if (this.sleepAt && now >= this.sleepAt) {
       this.sleepAt = null;
       this.set({ sleepAt: null });
-      this.stop();
       this.onSleepEnd();
+      this.stop();
       return;
     }
     if (this.retryAt) this.set({ retryIn: Math.max(0, Math.ceil((this.retryAt - now) / 1000)) });
     const a = this.audio;
-    if (!a || this.view.state !== 'live') return;
+    if (!a) return;
 
-    // Ran dry (the stream connection dropped): reconnect quickly; a real outage then falls into the backoff.
-    if (this.waitingSince && now - this.waitingSince > WAITING_MS) { this.scheduleRetryNow(); return; }
-    // Stalled: no progress for a while → reconnect.
-    if (a.currentTime !== this.lastProgress.t) this.lastProgress = { t: a.currentTime, at: now };
-    else if (now - this.lastProgress.at > STALL_MS) { this.scheduleRetryNow(); return; }
+    // Data arriving? The buffered end growing is the most reliable signal across browsers.
+    const end = a.buffered.length ? a.buffered.end(a.buffered.length - 1) : 0;
+    if (end > this.lastBufferedEnd + 0.01) { this.lastBufferedEnd = end; this.lastDataAt = now; }
 
-    // Drifted behind the live edge → reconnect to catch up.
-    const behind = a.buffered.length ? a.buffered.end(a.buffered.length - 1) - a.currentTime : null;
-    if (tooFarBehind(behind)) { this.connect(); return; }
+    if (this.view.state === 'connecting' || this.view.state === 'reconnecting') {
+      if (now - this.connectedAt > START_TIMEOUT_MS) this.fail(!this.everPlayed);
+      return;
+    }
+    if (this.view.state !== 'live' && this.view.state !== 'buffering') return;
+
+    if (dataStopped(this.lastDataAt, now)) { this.fail(false); return; }
+    const starving = now - this.lastDataAt > BUFFERING_AFTER_MS && (a.readyState < 3 || end - a.currentTime < 0.3);
+    if (starving !== (this.view.state === 'buffering')) this.set({ state: starving ? 'buffering' : 'live' });
+
+    const behind = end ? end - a.currentTime : null;
+    if (tooFarBehind(behind)) { this.attempt = 0; this.connect(); return; }
 
     let level = 0, tx: boolean | null = null;
     if (this.analyser && this.buf) {
@@ -231,16 +305,17 @@ export class Radio {
       let sum = 0;
       for (let i = 0; i < this.buf.length; i++) sum += this.buf[i] * this.buf[i];
       const rms = Math.sqrt(sum / this.buf.length);
-      if (rms > TX_THRESHOLD) this.txUntil = now + TX_HOLD_MS;
+      if (rms > TX_THRESHOLD) { this.txUntil = now + TX_HOLD_MS; this.lastTxAt = now; }
       tx = now < this.txUntil;
       level = Math.min(1, rms * 6);
       level = this.view.level * 0.6 + level * 0.4;
       if (level < 0.01) level = 0;
     }
-    this.set({ level: +level.toFixed(2), transmitting: tx, behind: behind == null ? null : Math.round(behind) });
+    this.set({
+      level: +level.toFixed(2), transmitting: tx, behind: behind == null ? null : Math.round(behind),
+      quietFor: this.analyser && !tx ? Math.floor((now - this.lastTxAt) / 1000) : null,
+    });
   }
-
-  private scheduleRetryNow() { this.attempt = 0; this.connect(); }
 }
 
 let radio: Radio | null = null;
