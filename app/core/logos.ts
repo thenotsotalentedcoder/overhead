@@ -11,7 +11,7 @@ type Wing = { s: string; n: string; iata: string | null; icon: 0 | 1; full: 0 | 
 const WING = wingsuitJson as unknown as { v: string; airlines: Record<string, Wing> };
 const wingUrl = (pkg: 'symbol' | 'logo', slug: string) =>
   `https://cdn.jsdelivr.net/npm/flyt-wingsuit-${pkg}@${WING.v}/logos/${pkg === 'symbol' ? 'symbol' : 'full'}/${slug}.svg`;
-import { getJson } from './fr24';
+import { getJson, proxiedImage } from './fr24';
 import type { Airline, LogoRef } from '../shared/types';
 
 // FR24 operator lookups (for airlines without a vector logo), kept in memory. A runtime may persist them:
@@ -68,7 +68,7 @@ export function resolveAirline(icao: string | null, name: string | null, iata: s
     const op = ops[icao];
     if (!op || Date.now() - op.checked > 30 * 86400e3) void lookupOperator(icao);
     const src = op?.logo?.startsWith('s3:') ? `https://cdn.flightradar24.com/assets/airlines/logotypes/${op.logo.slice(3)}` : op?.logo;
-    if (src) logo = { kind: 'raster', url: `/api/img?u=${encodeURIComponent(src)}`, shape: 'wordmark', iconUrl: null };
+    if (src) logo = { kind: 'raster', url: proxiedImage(src), shape: 'wordmark', iconUrl: null };
   }
   return {
     icao,

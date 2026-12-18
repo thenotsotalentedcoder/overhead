@@ -1,5 +1,6 @@
 // Settings: a device "service menu". One section at a time (no long scroll, nothing overlapping), sections on the
 // left, the live LED panel previewing every change to the right until Apply.
+import { searchFlights } from '../platform';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStore, savePresets } from '../state';
 import { DEFAULT_SETTINGS } from '../../shared/defaults';
@@ -111,7 +112,7 @@ function FollowSearch({ onAdd, disabled }: { onAdd: (p: FollowPin) => void; disa
     if (dq.trim().length < 2) { setRes(null); return; }
     let live = true;
     setErr(false);
-    fetch(`/api/search?q=${encodeURIComponent(dq.trim())}`).then(r => { if (!r.ok) throw new Error(); return r.json(); })
+    searchFlights(dq.trim())
       .then(r => { if (live) setRes(r); }).catch(() => { if (live) { setErr(true); setRes(null); } });
     return () => { live = false; };
   }, [dq]);

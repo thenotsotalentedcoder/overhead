@@ -153,6 +153,17 @@ export function FlightCard({ f, s, unitPx, now }: { f: Flight; s: Settings; unit
         card.style.setProperty('--k', String(k));
         scope.refit();
       }
+      // Small screens (phones) are seen from arm's length, not across a room: when the card fills well under its
+      // space, let the type grow (to about three quarters of the height), then make sure it still fits.
+      if (k === 1 && card.clientHeight < 420) {
+        const need = text.scrollHeight, avail = card.clientHeight;
+        if (need < avail * 0.6) {
+          k = Math.min(1.45, (avail * 0.75) / need);
+          card.style.setProperty('--k', String(k));
+          scope.refit();
+          if (text.scrollHeight > avail) { card.style.setProperty('--k', '1'); scope.refit(); }
+        }
+      }
     };
     fitAll();
     let size = `${card.clientWidth}x${card.clientHeight}`;

@@ -1,13 +1,25 @@
-// Live channel with quiet automatic reconnect.
+// Live channel. In a browser: a WebSocket to the tracker (PC server or Cloudflare) with quiet automatic
+// reconnect. In the Android app: the tracker runs inside the app (local/hub.ts), same messages, no network hop.
 import { useStore } from './state';
+import { isNative } from './platform';
 import type { AirportRef, IdleInfo, Snapshot, TrackingSettings } from '../shared/types';
 
 let ws: WebSocket | null = null;
+let local: typeof import('./local/hub') | null = null;
 let wantTracking: TrackingSettings | null = null;
 let wantIdle: { type: 'idle'; code: string; lat?: number; lon?: number } | null = null;
 let retry = 1000;
 
-function send(m: unknown) { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); }
+function receive(m: Snapshot | IdleInfo | { type: 'busy' }) {
+  if (m.type === 'busy') useStore.getState().set({ busy: true });
+  else if (m.type === 'snapshot') useStore.getState().set({ snapshot: m, receivedAt: performance.now(), busy: false });
+  else if (m.type === 'idle') useStore.getState().set({ idle: m });
+}
+
+function send(m: unknown) {
+  if (local) local.message(m);
+  else if (ws?.readyState === 1) ws.send(JSON.stringify(m));
+}
 
 function connect() {
   const st = useStore.getState();
@@ -23,9 +35,7 @@ function connect() {
   ws.onmessage = e => {
     let m: Snapshot | IdleInfo | { type: 'busy' };
     try { m = JSON.parse(e.data); } catch { return; }
-    if (m.type === 'busy') useStore.getState().set({ busy: true });
-    else if (m.type === 'snapshot') useStore.getState().set({ snapshot: m, receivedAt: performance.now(), busy: false });
-    else if (m.type === 'idle') useStore.getState().set({ idle: m });
+    receive(m);
   };
   ws.onclose = () => {
     useStore.getState().set({ conn: 'closed' });
@@ -35,7 +45,19 @@ function connect() {
   ws.onerror = () => ws?.close();
 }
 
-export function startNet() { if (!ws) connect(); }
+let started = false;
+export function startNet() {
+  if (started) return;
+  started = true;
+  if (!isNative) { connect(); return; }
+  void import('./local/hub').then(h => {
+    local = h;
+    h.connect(m => receive(m as Snapshot | IdleInfo | { type: 'busy' }));
+    useStore.getState().set({ conn: 'open' });
+    if (wantTracking) send({ type: 'subscribe', tracking: wantTracking });
+    if (wantIdle) send(wantIdle);
+  });
+}
 
 export function track(t: TrackingSettings) {
   const same = JSON.stringify(t) === JSON.stringify(wantTracking);
@@ -47,7 +69,7 @@ export function track(t: TrackingSettings) {
 export function watchIdle(a: AirportRef | null) {
   const code = a?.iata ?? a?.icao ?? null;
   if (code === (wantIdle?.code ?? null)) return;
-  // lat/lon let the Cloudflare tracker load just the runway tile it needs.
+  // lat/lon let the tracker load just the runway tile it needs.
   wantIdle = code ? { type: 'idle', code, lat: a?.lat ?? undefined, lon: a?.lon ?? undefined } : null;
   if (wantIdle) send(wantIdle);
 }

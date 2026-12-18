@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { DEFAULT_SETTINGS, withDefaults } from '../shared/defaults';
 import type { IdleInfo, Preset, Settings, Snapshot } from '../shared/types';
+import { configuredHome, loadDevice, saveDevice } from './platform';
 
 const DEVICE_KEY = 'aft.device';
 const SETTINGS_KEY = 'aft.settings';
@@ -52,7 +53,7 @@ export const useStore = create<State>((set) => ({
   apply: s => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
     set({ settings: s, draft: null });
-    void fetch(`/api/device/${deviceId()}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: s }) }).catch(() => {});
+    void saveDevice(deviceId(), { settings: s }).catch(() => {});
   },
 }));
 
@@ -63,20 +64,19 @@ export async function loadDeviceFromServer() {
   // First visit on this device: start at the home location configured on the server, if any.
   if (!localStorage.getItem(SETTINGS_KEY)) {
     try {
-      const c = await (await fetch('/api/config')).json();
-      if (c?.home && !localStorage.getItem(SETTINGS_KEY)) {
+      const home = await configuredHome();
+      if (home && !localStorage.getItem(SETTINGS_KEY)) {
         const st = useStore.getState();
         const s = structuredClone(st.settings);
-        s.tracking.centre = { ...c.home };
-        s.tracking.viewer = { ...c.home };
+        s.tracking.centre = { ...home };
+        s.tracking.viewer = { ...home };
         st.set({ settings: s });
       }
     } catch { /* stays on the public default */ }
   }
   try {
-    const r = await fetch(`/api/device/${deviceId()}`);
-    if (!r.ok) return;
-    const d = await r.json();
+    const d = await loadDevice(deviceId());
+    if (!d) return;
     const st = useStore.getState();
     if (d.settings && !localStorage.getItem(SETTINGS_KEY)) st.apply(withDefaults(d.settings));
     st.set({ presets: Array.isArray(d.presets) ? d.presets : [] });
@@ -85,5 +85,5 @@ export async function loadDeviceFromServer() {
 
 export async function savePresets(presets: Preset[]) {
   useStore.getState().set({ presets });
-  await fetch(`/api/device/${deviceId()}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ presets }) }).catch(() => {});
+  await saveDevice(deviceId(), { presets }).catch(() => {});
 }

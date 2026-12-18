@@ -3,12 +3,14 @@
 //  - every logo can be drawn as crisp pixel art (retro) or smooth;
 //  - colours stay the airline's own, but very dark parts are lifted (same hue) so navy or black logos stay
 //    visible on black — nothing is dropped; or the logo is drawn in the display's colour ("theme").
+import { readableImage } from './platform';
+
 const imgCache = new Map<string, Promise<HTMLImageElement | null>>();
 const tightCache = new Map<string, Promise<{ url: string; aspect: number } | null>>();
 const artCache = new Map<string, Promise<HTMLCanvasElement | null>>();
 
 function loadImage(src: string) {
-  if (!imgCache.has(src)) imgCache.set(src, new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; }));
+  if (!imgCache.has(src)) imgCache.set(src, readableImage(src).then(url => new Promise<HTMLImageElement | null>(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = url; }), () => null));
   return imgCache.get(src)!;
 }
 

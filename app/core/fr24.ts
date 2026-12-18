@@ -28,6 +28,12 @@ export const setTransport = (t: Transport) => { transport = t; };
 
 export const getRaw = (url: string, timeoutMs = 8000, binary = false) => transport(url, timeoutMs, binary);
 
+/** How a screen should load a third-party image: through the server's /api/img proxy (PC, Cloudflare), or
+ *  directly (the Android app fetches images itself). Installed by the runtime, like the transport. */
+let imageUrl = (u: string) => `/api/img?u=${encodeURIComponent(u)}`;
+export const setImageUrl = (f: (u: string) => string) => { imageUrl = f; };
+export const proxiedImage = (u: string) => imageUrl(u);
+
 export async function getJson<T = any>(url: string, timeoutMs = 8000): Promise<T> {
   const { status, body } = await getRaw(url, timeoutMs);
   if (status < 200 || status >= 300) throw new HttpError(status || 599, url);

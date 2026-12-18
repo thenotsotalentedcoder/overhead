@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Overhead</string>
+    <string name="title_activity_main">Overhead</string>
+    <string name="package_name">app.overhead.display</string>
+    <string name="custom_url_scheme">app.overhead.display</string>
+</resources>

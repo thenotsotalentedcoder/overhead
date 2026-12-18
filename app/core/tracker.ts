@@ -1,6 +1,6 @@
 // Shared live tracking: one poll per distinct watched area, fanned out to every screen watching it.
 // No timers in here: the PC server drives it with setTimeout, the Cloudflare Durable Object with alarms.
-import { fetchArea, fetchFollow, fetchDetail, sourceLabel, type Detail, type FeedRow, HttpError } from './fr24';
+import { fetchArea, fetchFollow, fetchDetail, sourceLabel, type Detail, type FeedRow, HttpError, proxiedImage } from './fr24';
 import { inferPhase, type Sample, type PhaseContext } from './phase';
 import { runwaysNear, airportByCode, toRef } from './geodata';
 import { airlineForFlight } from './logos';
@@ -257,7 +257,7 @@ export class Area {
         },
         phase,
         times,
-        photo: d?.photo ? { url: `/api/img?u=${encodeURIComponent(d.photo.url)}`, by: d.photo.by, link: d.photo.link } : null,
+        photo: d?.photo ? { url: proxiedImage(d.photo.url), by: d.photo.by, link: d.photo.link } : null,
         pinned,
         rank,
         rankReason,

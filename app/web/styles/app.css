@@ -30,7 +30,9 @@ img { display: block; }
 .app.previewing { grid-template-columns: minmax(0, 1fr) clamp(560px, 44vw, 760px); }
 .app.previewing.portrait { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 40vh) minmax(0, 1fr); }
 
-.screen { position: relative; min-width: 0; min-height: 0; overflow: hidden; padding: 7vh 5vw; transform: translate(var(--shift-x, 0), var(--shift-y, 0)); transition: transform 4s linear; }
+.screen { position: relative; min-width: 0; min-height: 0; overflow: hidden;
+  /* keep clear of a phone's camera cut-out and rounded corners (zero on other screens) */
+  padding: max(7vh, env(safe-area-inset-top)) max(5vw, env(safe-area-inset-right)) max(7vh, env(safe-area-inset-bottom)) max(5vw, env(safe-area-inset-left)); transform: translate(var(--shift-x, 0), var(--shift-y, 0)); transition: transform 4s linear; }
 .app.previewing .screen { padding: 6vh 3.5vw; }
 .dimmer { position: fixed; inset: 0; background: #000; opacity: var(--dim, 0); pointer-events: none; transition: opacity 3s linear; z-index: 15; }
 .sleep { position: fixed; inset: 0; background: #000; z-index: 40; }
@@ -172,9 +174,9 @@ img { display: block; }
 .clock { font-weight: 900; font-size: min(calc(var(--u) * 24), 30cqw); line-height: .9; display: flex; align-items: baseline; letter-spacing: .02em; }
 .clock .colon { color: var(--ink-2); margin: 0 .04em; }
 .ampm { font-size: .2em; color: var(--ink-2); margin-left: .4em; }
-.date { margin-top: calc(var(--u) * 2.6); font-size: calc(var(--u) * 3.2); color: var(--ink-2); }
+.date { margin-top: calc(var(--u) * 2.6); font-size: max(13px, calc(var(--u) * 3.2)); color: var(--ink-2); }
 .conditions { margin-top: calc(var(--u) * 1.6); }
-.weather { display: flex; flex-wrap: wrap; font-size: calc(var(--u) * 3); color: var(--ink-2); row-gap: calc(var(--u) * .6); }
+.weather { display: flex; flex-wrap: wrap; font-size: max(12px, calc(var(--u) * 3)); color: var(--ink-2); row-gap: calc(var(--u) * .6); }
 .weather { column-gap: 0; }
 .weather span:not(:last-child)::after { content: '·'; margin: 0 .5em; color: var(--ink-3); }
 .flow { margin-top: calc(var(--u) * 1.6); font-size: max(12px, calc(var(--u) * 2.4)); color: var(--ink-3); }
