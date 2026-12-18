@@ -1,7 +1,10 @@
 package app.overhead.display;
 
 import android.os.Bundle;
+import android.view.View;
 import android.view.WindowManager;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -30,6 +33,14 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().getSettings().setTextZoom(100);
         }
+        // The on-screen keyboard: full screen means Android won't shrink the page for it, so the search box in
+        // Settings ended up under the keyboard. Shrink the page to the space above the keyboard while it is open.
+        View content = findViewById(android.R.id.content);
+        ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) -> {
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            v.setPadding(0, 0, 0, ime.bottom);
+            return insets;
+        });
     }
 
     @Override

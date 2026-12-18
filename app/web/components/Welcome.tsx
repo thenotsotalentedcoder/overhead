@@ -46,7 +46,6 @@ export function Welcome() {
       <div className="welcome-in">
         <h1>Overhead</h1>
         <p>Shows the aircraft passing over you, live, with their airline, route and what they are doing.</p>
-        <p className="w-quiet">Your location stays on this phone. Only the area around it is sent to Flightradar24 to look up the flights.</p>
         <div className="w-actions">
           <button type="button" className="w-primary" onClick={() => void useLocation()} disabled={busy}>Use my location</button>
           <button type="button" className="w-quiet-btn" onClick={done} disabled={busy}>Not now</button>

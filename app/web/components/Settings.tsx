@@ -193,6 +193,15 @@ export function SettingsSheet() {
   // phones in landscape: Settings covers the screen (no live preview beside it)
   const fullScreen = typeof matchMedia !== 'undefined' && matchMedia('(max-height: 559px) and (min-aspect-ratio: 1/1)').matches;
 
+  // phones: once the keyboard has opened (the page shrinks above it), bring the field being typed into into view
+  useEffect(() => {
+    const onFocus = (e: FocusEvent) => {
+      const el = e.target as HTMLElement;
+      if (el?.matches?.('input[type="text"], input[type="search"]')) setTimeout(() => el.scrollIntoView({ block: 'start', behavior: 'smooth' }), 350);
+    };
+    document.addEventListener('focusin', onFocus);
+    return () => document.removeEventListener('focusin', onFocus);
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') set({ settingsOpen: false, draft: null }); };
     window.addEventListener('keydown', onKey);
@@ -231,6 +240,7 @@ export function SettingsSheet() {
           <Field label="Airport" hint={t.airport ? <>Centred on {t.airport.name}{t.airport.iata ? ` (${t.airport.iata})` : ''}</> : 'Search by name, IATA or ICAO code'}>
             <AirportSearch placeholder="Karachi, KHI or OPKC" onPick={a => up(s => {
               s.tracking.airport = a;
+              s.tracking.anchor = a; // "Arriving from…" / "Departing to…" now read from this airport
               if (a.lat != null && a.lon != null) s.tracking.centre = { lat: a.lat, lon: a.lon, label: a.name ?? a.iata ?? 'Airport', source: 'airport' };
             })} />
           </Field>

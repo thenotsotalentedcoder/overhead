@@ -80,10 +80,11 @@ export function App() {
   // Track with the settings on screen (draft preview included), so previews show real results.
   useEffect(() => { track(s.tracking); }, [s.tracking]);
 
-  // Quiet-screen airport: anchor, else the chosen airport, else the nearest airport with scheduled service.
+  // Quiet-screen airport: the watched airport, else the anchor, else the nearest airport with scheduled service.
   useEffect(() => {
     const t = s.tracking;
-    const chosen = t.anchor ?? (t.mode === 'airport' ? t.airport : null);
+    // watching an airport: that airport's schedule and weather; otherwise the anchor airport
+    const chosen = (t.mode === 'airport' ? t.airport : null) ?? t.anchor;
     if (chosen && (chosen.iata || chosen.icao)) { setIdleAirport(chosen); return; }
     let live = true;
     void nearestAirport(t.centre.lat, t.centre.lon).then(a => { if (live) setIdleAirport(a); });

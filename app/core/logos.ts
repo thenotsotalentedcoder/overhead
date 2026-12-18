@@ -80,12 +80,31 @@ export function resolveAirline(icao: string | null, name: string | null, iata: s
   };
 }
 
+/**
+ * FR24 sometimes leaves the airline code out (seen for a parked Thai 787: empty in the feed, null in the details),
+ * which would leave the flight without a logo. ICAO callsigns start with the airline's code (THA342 -> THA), and
+ * the flight number with its IATA code (TG342 -> TG): use them, but only for codes we know are airlines.
+ */
+export function inferAirlineIcao(callsign: string | null, flightNumber: string | null): string | null {
+  const c = callsign?.match(/^([A-Z]{3})\d/)?.[1];
+  if (c && (AIRLINE_LOGOS[c] || WING.airlines[c])) return c;
+  const i = flightNumber?.match(/^([A-Z0-9]{2})\d/)?.[1];
+  if (i) return byIata.get(i) ?? PK_IATA[i] ?? wingByIata.get(i) ?? null;
+  return null;
+}
+
 export const cleanName = (n: string | null) => (n ? n.replace(/\s*\([^)]*\)\s*$/g, '').trim() || null : null);
 
 // IATA designator -> ICAO for marketed-vs-operating resolution (curated set only, to avoid ambiguous designators).
 const byIata = new Map<string, string>();
 for (const [icao, a] of Object.entries(AIRLINE_LOGOS)) if (a.iata && !byIata.has(a.iata)) byIata.set(a.iata, icao);
 const PK_IATA: Record<string, string> = { PK: 'PIA', PA: 'ABQ', '9P': 'FJL', PF: 'SIF', ER: 'SEP' };
+// IATA -> ICAO from the second logo set, only where one airline uses the IATA code (designators get reused)
+const wingByIata = (() => {
+  const seen = new Map<string, string | null>();
+  for (const [icao, w] of Object.entries(WING.airlines)) if (w.iata) seen.set(w.iata, seen.has(w.iata) && seen.get(w.iata) !== icao ? null : icao);
+  return new Map([...seen].filter(([, v]) => v) as [string, string][]);
+})();
 
 /**
  * The flight number belongs to the marketing airline; FR24's airline field is the operator.

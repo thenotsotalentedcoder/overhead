@@ -58,3 +58,17 @@ describe('flight strips', () => {
     expect(wakeCat('ZZZZ')).toBeNull();
   });
 });
+
+import { inferAirlineIcao, resolveAirline } from '../core/logos';
+describe('airline code missing from FR24', () => {
+  it('reads it from the ICAO callsign, then the flight number', () => {
+    expect(inferAirlineIcao('THA342', 'TG342')).toBe('THA');
+    expect(resolveAirline(inferAirlineIcao('THA342', 'TG342'), 'Thai Airways', null)?.logo).not.toBeNull();
+    expect(inferAirlineIcao(null, 'TG342')).toBe('THA');
+    expect(inferAirlineIcao('PIA303', null)).toBe('PIA');
+  });
+  it('never guesses from a registration-style callsign or an unknown code', () => {
+    expect(inferAirlineIcao('APBJV', null)).toBeNull();
+    expect(inferAirlineIcao('ZZZ123', null)).toBeNull();
+  });
+});

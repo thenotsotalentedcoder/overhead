@@ -3,7 +3,7 @@
 import { fetchArea, fetchFollow, fetchDetail, sourceLabel, type Detail, type FeedRow, HttpError, proxiedImage } from './fr24';
 import { inferPhase, type Sample, type PhaseContext } from './phase';
 import { runwaysNear, airportByCode, toRef } from './geodata';
-import { airlineForFlight } from './logos';
+import { airlineForFlight, inferAirlineIcao } from './logos';
 import { distanceKm, bearingDeg, elevationDeg, enu, closestApproach, destination } from '../shared/geo';
 import type { Flight, FeedStatus, Snapshot, TrackingSettings, AirportRef } from '../shared/types';
 
@@ -222,7 +222,7 @@ export class Area {
 
       // FR24's airline field is the operator; the flight number belongs to the marketing airline.
       // (FR24's "owner" can be a lessor, so it is never shown as the operator.)
-      const opIcao = d?.airline?.icao ?? row.airlineIcao ?? null;
+      const opIcao = d?.airline?.icao || row.airlineIcao || inferAirlineIcao(d?.callsign ?? row.callsign ?? null, d?.flightNumber ?? row.flight ?? null);
       const { airline, operatedBy } = airlineForFlight(d?.flightNumber ?? row.flight, opIcao || d?.airline?.name ? { icao: opIcao, name: d?.airline?.name ?? null, iata: d?.airline?.iata ?? null } : null);
 
       // Priority bucket.
