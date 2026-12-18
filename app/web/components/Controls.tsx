@@ -1,3 +1,4 @@
+import { isNative } from '../platform';
 import { useEffect, useRef } from 'react';
 import { useStore } from '../state';
 import { getRadio } from '../radio';
@@ -80,7 +81,7 @@ export function Controls() {
       <button onClick={() => (window as any).__next?.()}>Next</button>
       <button onClick={() => set({ paused: !paused })}>{paused ? 'Resume' : 'Pause'}</button>
       <button onClick={toggleRadio} className={settings.display.audio.on ? 'on' : ''}>ATC {settings.display.audio.on ? 'on' : 'off'}</button>
-      <button onClick={toggleFull}>Full screen</button>
+      {!isNative && <button onClick={toggleFull}>Full screen</button>}
     </nav>
   );
 }

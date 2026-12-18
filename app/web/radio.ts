@@ -115,6 +115,16 @@ export class Radio {
     this.set({ state: 'off', reason: null, level: 0, transmitting: null, quietFor: null, retryIn: null, behind: null });
   }
 
+  /** Connect again straight away (after the person passed LiveATC's check), skipping any back-off wait. */
+  retryNow() {
+    if (!this.wanted) return;
+    this.clearRetry();
+    this.teardown();
+    this.attempt = 0;
+    this.corsMode = 'try';
+    this.connect();
+  }
+
   setVolume(v: number) { this.volume = Math.max(0, Math.min(1, v)); this.applyVolume(); }
   setMuted(m: boolean) { this.muted = m; this.applyVolume(); this.set({ muted: m }); }
   isMuted() { return this.muted; }

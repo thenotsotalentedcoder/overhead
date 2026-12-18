@@ -1,6 +1,6 @@
 // Settings: a device "service menu". One section at a time (no long scroll, nothing overlapping), sections on the
 // left, the live LED panel previewing every change to the right until Apply.
-import { searchFlights } from '../platform';
+import { isNative, locate, locateMessage, openLiveAtcCheck, searchFlights } from '../platform';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStore, savePresets } from '../state';
 import { DEFAULT_SETTINGS } from '../../shared/defaults';
@@ -162,7 +162,9 @@ function RadioSection({ d, up }: { d: S['display']; up: (fn: (s: S) => void) => 
       <OnOff label="ATC mark on screen" hint="A small trace that moves only with real transmissions" checked={a.indicator} onChange={x => up(s => { s.display.audio.indicator = x; })} />
       <div className="row">
         <button type="button" className="key" onClick={() => getRadio().setMuted(!getRadio().isMuted())}>{v.muted ? 'Unmute' : 'Mute'}</button>
-        {v.reason === 'verify' && <a className="key" href="https://d.liveatc.net/opkc" target="_blank" rel="noreferrer">Open the feed to verify</a>}
+        {v.reason === 'verify' && (isNative
+          ? <button type="button" className="key" onClick={() => void openLiveAtcCheck('https://d.liveatc.net/opkc').then(() => getRadio().retryNow())}>Verify with LiveATC</button>
+          : <a className="key" href="https://d.liveatc.net/opkc" target="_blank" rel="noreferrer">Open the feed to verify</a>)}
         <a className="key quiet" href={LIVEATC_PLAYER} target="_blank" rel="noreferrer">LiveATC player</a>
       </div>
     </>
@@ -188,6 +190,8 @@ export function SettingsSheet() {
   const [presetName, setPresetName] = useState('');
   const [geoMsg, setGeoMsg] = useState<string | null>(null);
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(settings), [draft, settings]);
+  // phones in landscape: Settings covers the screen (no live preview beside it)
+  const fullScreen = typeof matchMedia !== 'undefined' && matchMedia('(max-height: 559px) and (min-aspect-ratio: 1/1)').matches;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') set({ settingsOpen: false, draft: null }); };
@@ -202,20 +206,15 @@ export function SettingsSheet() {
   const commit = () => { apply(draft); set({ settingsOpen: false }); };
 
   const useDevice = () => {
-    if (!navigator.geolocation) { setGeoMsg('This browser cannot share its location'); return; }
-    setGeoMsg('Finding this device…');
-    navigator.geolocation.getCurrentPosition(
-      p => {
-        setGeoMsg(`Found, to within ${Math.round(p.coords.accuracy)} m`);
-        up(s => {
-          const place = { lat: +p.coords.latitude.toFixed(5), lon: +p.coords.longitude.toFixed(5), label: 'This device', source: 'device' as const };
-          s.tracking.viewer = place;
-          if (s.tracking.mode === 'nearby') s.tracking.centre = { ...place };
-        });
-      },
-      e => setGeoMsg(e.code === 1 ? 'Location permission was declined' : 'Location unavailable'),
-      { enableHighAccuracy: true, timeout: 15000 },
-    );
+    setGeoMsg(isNative ? 'Finding this phone…' : 'Finding this device…');
+    locate({ ask: true }).then(p => {
+      setGeoMsg(`Found, to within ${Math.round(p.accuracy)} m`);
+      up(s => {
+        const place = { lat: +p.lat.toFixed(5), lon: +p.lon.toFixed(5), label: isNative ? 'This phone' : 'This device', source: 'device' as const };
+        s.tracking.viewer = place;
+        if (s.tracking.mode === 'nearby') s.tracking.centre = { ...place };
+      });
+    }, e => setGeoMsg(locateMessage(e)));
   };
   const metricsAll: MetricKey[] = ['altitude', 'speed', 'vspeed', 'track', 'distance', 'direction', 'elevation', 'eta', 'remaining'];
   const SEC = [2, 3, 5, 8, 10, 15, 20, 30];
@@ -244,7 +243,7 @@ export function SettingsSheet() {
               if (s.tracking.mode === 'airport') s.tracking.airport = null;
             })} />
           <div className="row">
-            <button type="button" className="key" onClick={useDevice}>Use this device's location</button>
+            <button type="button" className="key" onClick={useDevice}>{isNative ? 'Use this phone’s location' : 'Use this device’s location'}</button>
             {geoMsg && <span className="f-hint inline">{geoMsg}</span>}
           </div>
         </Field>
@@ -411,7 +410,7 @@ export function SettingsSheet() {
       <div className="menu">
         <header className="menu-head">
           <h2>Settings</h2>
-          <span className="menu-state">{dirty ? 'Previewing on the left' : 'No changes'}</span>
+          <span className="menu-state">{dirty ? (fullScreen ? 'Not applied yet' : 'Previewing on the left') : 'No changes'}</span>
         </header>
         <nav className="menu-nav" aria-label="Sections">
           {SECTIONS.map(([id, label]) => (

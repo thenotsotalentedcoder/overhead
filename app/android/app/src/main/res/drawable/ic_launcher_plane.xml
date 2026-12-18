@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Overhead's mark (the same plane as the website icon), sized for the 66dp safe zone of an adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="2.25" android:scaleY="2.25" android:translateX="18" android:translateY="18">
+        <path android:fillColor="#ECEBE4" android:pathData="M16 4l2.2 9.5 9.8 4.2v2.4l-9.8-2.6-.8 6.3 3 2.2V28L16 26.6 11.6 28v-2l3-2.2-.8-6.3L4 20.1v-2.4l9.8-4.2z" />
+    </group>
+</vector>

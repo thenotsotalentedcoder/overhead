@@ -11,7 +11,7 @@ function Strip({ x, live }: { x: StripData; live: boolean }) {
       <div className="s-band" />
       <div className="s-box s-time">
         <small>{x.time?.label ?? ''}</small>
-        <b>{x.time?.value ?? ''}</b>
+        <b><Fit lines={1}>{x.time?.value ?? ''}</Fit></b>
       </div>
       <div className="s-box s-call">
         <small className="s-pair"><Fit lines={1}>{x.type ?? ''}</Fit></small>
@@ -19,16 +19,16 @@ function Strip({ x, live }: { x: StripData; live: boolean }) {
         <small><Fit lines={1}>{x.reg ?? ''}</Fit></small>
       </div>
       <div className="s-box s-route">
-        <b className="s-mid">{x.adep ?? ''}</b>
-        <b className="s-mid">{x.ades ?? ''}</b>
+        <b className="s-mid"><Fit lines={1}>{x.adep ?? ''}</Fit></b>
+        <b className="s-mid"><Fit lines={1}>{x.ades ?? ''}</Fit></b>
       </div>
       <div className="s-box s-level">
         <small>&nbsp;</small>
-        <b>{x.trend && x.trend !== 'ground' && <TrendIcon trend={x.trend} />}<span>{x.level}</span></b>
-        <small>{x.sub ?? ''}</small>
+        <b>{x.trend && x.trend !== 'ground' && <TrendIcon trend={x.trend} />}<Fit lines={1}>{x.level}</Fit></b>
+        <small><Fit lines={1}>{x.sub ?? ''}</Fit></small>
       </div>
       <div className="s-box s-phase">
-        {x.runway ? <><small>{x.phase ?? ''}</small><b>{x.runway}</b><small>&nbsp;</small></>
+        {x.runway ? <><small>{x.phase ?? ''}</small><b><Fit lines={1}>{x.runway}</Fit></b><small>&nbsp;</small></>
           : <b className="s-mid"><Fit lines={1}>{x.phase ?? ''}</Fit></b>}
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { Welcome, refreshPhoneLocation } from './components/Welcome';
 import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react';
 import { useStore, useView, loadDeviceFromServer } from './state';
 import { startNet, track, watchIdle } from './net';
@@ -39,6 +40,8 @@ export function App() {
   const vp = useViewport();
   const care = useScreenCare(s);
   const hasFlights = !!snap?.flights.length;
+  // the app: if the circle follows this phone, take one fresh position at launch (no prompt, no tracking)
+  useEffect(() => { void refreshPhoneLocation(); }, []);
 
   // ---- Karachi ATC radio: follows settings, screen sleep, the quiet screen and night dimming ----
   const au = s.display.audio;
@@ -89,7 +92,9 @@ export function App() {
   useEffect(() => { watchIdle(idleAirport); }, [idleAirport]);
 
   // While the settings sheet is open the screen previews in the remaining space, so scale to that.
-  const sheetW = settingsOpen && vp.w >= vp.h ? Math.min(760, Math.max(560, vp.w * 0.44)) : 0;
+  // On a phone in landscape there is no room for both: Settings takes the whole screen (see settings.css).
+  const fullSheet = settingsOpen && vp.w >= vp.h && vp.h < 560;
+  const sheetW = settingsOpen && vp.w >= vp.h && !fullSheet ? Math.min(760, Math.max(560, vp.w * 0.44)) : 0;
   const sheetH = settingsOpen && vp.w < vp.h ? vp.h * 0.6 : 0;
   const area = { w: vp.w - sheetW, h: vp.h - sheetH };
   const orient = s.display.viewing.orientation === 'auto' ? (vp.w >= vp.h ? 'landscape' : 'portrait') : s.display.viewing.orientation;
@@ -107,7 +112,7 @@ export function App() {
 
   return (
     <div
-      className={`app theme-${a.theme} ${orient} layout-${s.display.layout} ${s.display.motion.reduced ? 'reduced' : ''} ${s.display.motion.lightweight ? 'light' : ''} ${settingsOpen ? 'previewing' : ''}`}
+      className={`app theme-${a.theme} ${orient} layout-${s.display.layout} ${s.display.motion.reduced ? 'reduced' : ''} ${s.display.motion.lightweight ? 'light' : ''} ${settingsOpen ? 'previewing' : ''} ${fullSheet ? 'sheet-full' : ''}`}
       style={style}
       onPointerDown={() => { getRadio().unlock(); if (care.sleeping) care.wake(); }}
     >
@@ -119,6 +124,7 @@ export function App() {
       {care.sleeping && !settingsOpen && <div className="sleep" aria-label="Screen asleep. Tap to wake." />}
       <Controls />
       {settingsOpen && <Suspense fallback={null}><SettingsSheet /></Suspense>}
+      <Welcome />
     </div>
   );
 }

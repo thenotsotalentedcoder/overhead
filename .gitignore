@@ -25,3 +25,9 @@ tools/
 app/web/public/data/
 app/web/public/static/
 .dev.vars
+
+# Android release signing (key lives in D:/dev-tools/keys; never commit it or its password)
+app/android/keystore.properties
+*.jks
+*.keystore
+app/release/

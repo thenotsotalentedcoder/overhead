@@ -99,3 +99,23 @@
   .menu-nav button { white-space: nowrap; padding: 4px 12px; }
   .menu-nav button.on::before { display: none; }
 }
+
+/* Phones in landscape (short screens): Settings covers the whole screen. Sections down the left, the title and
+   Cancel / Apply share one top row, so the options get nearly all of the height. Touch targets stay >= 40 px. */
+@media (max-height: 559px) and (min-aspect-ratio: 1/1) {
+  .menu {
+    grid-template-columns: 10.5rem minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'nav head foot' 'nav body body'; font-size: 20px;
+    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  .menu-head { padding: 10px 16px 6px; align-items: center; }
+  .menu-head h2 { font-size: 26px; }
+  .menu-state { font-size: 17px; }
+  .menu-foot { padding: 8px 14px 6px 0; align-items: center; }
+  .menu-nav { flex-direction: column; overflow-x: hidden; overflow-y: auto; padding: 8px 0 12px; }
+  .menu-nav button { white-space: nowrap; padding: 0 12px 0 16px; min-height: 40px; font-size: 20px; }
+  .menu-body { padding: 6px 16px 24px; }
+  .menu-body h3 { display: none; }
+  .choices button, .key { min-height: 40px; font-size: 20px; }
+  .map-picker { height: 210px; }
+}

@@ -15,6 +15,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(VerifyPlugin.class);
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // draw edge to edge, including under the camera cut-out
@@ -23,6 +24,12 @@ public class MainActivity extends BridgeActivity {
         }
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         hideBars();
+        // The display sizes every line to the screen itself (shrinking or wrapping so nothing is cut). Android's
+        // system font size would zoom text again after that fitting and push it past its box (seen at 110% on a
+        // Galaxy A10), so the page is drawn at 100% and its own sizing does the job.
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().getSettings().setTextZoom(100);
+        }
     }
 
     @Override

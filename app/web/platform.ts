@@ -64,3 +64,51 @@ export function readableImage(src: string): Promise<string> {
   }
   return blobCache.get(src)!;
 }
+
+// ---------- this phone's location ----------
+export type Fix = { lat: number; lon: number; accuracy: number };
+export type LocateError = 'denied' | 'unavailable' | 'unsupported';
+
+/**
+ * One position fix: no watching, no background tracking. `ask` = may show the permission prompt (only when the
+ * person tapped something that needs it); otherwise it only works if permission was already given.
+ */
+export async function locate({ ask, precise = true }: { ask: boolean; precise?: boolean }): Promise<Fix> {
+  if (isNative) {
+    const { Geolocation } = await import('@capacitor/geolocation');
+    let perm = await Geolocation.checkPermissions().catch(() => null);
+    const granted = (p: typeof perm) => p?.location === 'granted' || p?.coarseLocation === 'granted';
+    if (!granted(perm)) {
+      if (!ask) throw 'denied' as LocateError;
+      perm = await Geolocation.requestPermissions({ permissions: ['location', 'coarseLocation'] }).catch(() => null);
+      if (!granted(perm)) throw 'denied' as LocateError;
+    }
+    try {
+      const p = await Geolocation.getCurrentPosition({ enableHighAccuracy: precise, timeout: 15000, maximumAge: 5 * 60e3 });
+      return { lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy };
+    } catch {
+      throw 'unavailable' as LocateError;
+    }
+  }
+  if (!navigator.geolocation) throw 'unsupported' as LocateError;
+  return new Promise((res, rej) => navigator.geolocation.getCurrentPosition(
+    p => res({ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy }),
+    e => rej((e.code === 1 ? 'denied' : 'unavailable') as LocateError),
+    { enableHighAccuracy: precise, timeout: 15000, maximumAge: 5 * 60e3 },
+  ));
+}
+
+export const locateMessage = (e: unknown) =>
+  e === 'denied' ? 'Location permission was declined' : e === 'unsupported' ? 'This device cannot share its location' : 'Location unavailable right now';
+
+// ---------- LiveATC's human check ----------
+type VerifyPlugin = { open(o: { url: string }): Promise<void> };
+let verifyPlugin: VerifyPlugin | null = null;
+
+/** In the app: LiveATC opens inside the app (same cookies as the radio); resolves when the person closes it. */
+export async function openLiveAtcCheck(url: string): Promise<void> {
+  if (!isNative) { window.open(url, '_blank', 'noreferrer'); return; }
+  const { registerPlugin } = await import('@capacitor/core');
+  verifyPlugin ??= registerPlugin<VerifyPlugin>('Verify');
+  await verifyPlugin.open({ url });
+}
