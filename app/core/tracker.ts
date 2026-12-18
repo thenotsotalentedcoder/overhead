@@ -1,4 +1,5 @@
-// Shared live tracking: one poll loop per distinct watched area, fanned out to every screen watching it.
+// Shared live tracking: one poll per distinct watched area, fanned out to every screen watching it.
+// No timers in here: the PC server drives it with setTimeout, the Cloudflare Durable Object with alarms.
 import { fetchArea, fetchFollow, fetchDetail, sourceLabel, type Detail, type FeedRow, HttpError } from './fr24';
 import { inferPhase, type Sample, type PhaseContext } from './phase';
 import { runwaysNear, airportByCode, toRef } from './geodata';
@@ -6,7 +7,8 @@ import { airlineForFlight } from './logos';
 import { distanceKm, bearingDeg, elevationDeg, enu, closestApproach, destination } from '../shared/geo';
 import type { Flight, FeedStatus, Snapshot, TrackingSettings, AirportRef } from '../shared/types';
 
-export const POLL_MS = Number(process.env.POLL_MS ?? 4000);
+export const config = { pollMs: 4000, maxAreas: 4 };
+export const configure = (c: Partial<typeof config>) => Object.assign(config, c);
 const MAX_BACKOFF_MS = 30000;
 const HISTORY_SEC = 20 * 60;
 const AIRBORNE_MAX_AGE = 90; // s — older airborne positions are not shown as live
@@ -49,28 +51,27 @@ function wantDetail(id: string, maxAgeMs: number) {
   detailQueue.push(id);
 }
 
-// Detail fetcher: 2 in flight, gentle spacing.
-setInterval(() => {
-  while (detailInflight.size < 2 && detailQueue.length) {
-    const id = detailQueue.shift()!;
-    detailInflight.add(id);
-    fetchDetail(id)
-      .then(d => { details.set(id, d); mergeTrail(id, d); })
-      .catch(() => { /* keep previous detail; retried on next poll */ })
-      .finally(() => detailInflight.delete(id));
+/** Fetch up to `max` queued flight details, two at a time. Call regularly (every poll is fine). */
+export async function pumpDetails(max = 4): Promise<void> {
+  const batch = detailQueue.splice(0, max).filter(id => !detailInflight.has(id));
+  for (let i = 0; i < batch.length; i += 2) {
+    await Promise.all(batch.slice(i, i + 2).map(async id => {
+      detailInflight.add(id);
+      try { const d = await fetchDetail(id); details.set(id, d); mergeTrail(id, d); }
+      catch { /* keep previous detail; queued again on a later poll */ }
+      finally { detailInflight.delete(id); }
+    }));
   }
-}, 350);
+}
 
-// Evict stale caches every few minutes.
-setInterval(() => {
+/** Drop stale caches. Call every few minutes. */
+export function evictCaches() {
   const now = Date.now();
   for (const [id, d] of details) if (now - d.fetchedAt > 60 * 60e3) details.delete(id);
   for (const [id, h] of history) if (!h.length || now / 1000 - h[h.length - 1].ts > HISTORY_SEC) history.delete(id);
-}, 5 * 60e3);
+}
 
 // ---- area ----
-
-export type Subscriber = (snap: Snapshot) => void;
 
 export function areaKey(t: TrackingSettings): string {
   const r = (n: number) => n.toFixed(4);
@@ -88,11 +89,11 @@ function airportFromDetail(a: Detail['origin'], code: string | null): AirportRef
   return ap ? toRef(ap) : null;
 }
 
-class Area {
-  subs = new Set<Subscriber>();
-  timer: NodeJS.Timeout | null = null;
-  backoff = POLL_MS;
-  status: FeedStatus = { state: 'starting', lastSuccess: null, lastAttempt: null, error: null, pollMs: POLL_MS };
+export class Area {
+  backoff = config.pollMs;
+  nextPollAt = 0; // epoch ms
+  lastUsed = Date.now();
+  status: FeedStatus = { state: 'starting', lastSuccess: null, lastAttempt: null, error: null, pollMs: config.pollMs };
   rows: FeedRow[] = [];
   pinRows = new Map<string, FeedRow[]>();
   pinLanded = new Map<string, number>(); // pin key -> epoch s when landing was detected
@@ -100,10 +101,8 @@ class Area {
 
   constructor(public key: string, public t: TrackingSettings) {}
 
-  start() { if (!this.timer) void this.tick(); }
-  stop() { if (this.timer) clearTimeout(this.timer); this.timer = null; }
-
-  async tick() {
+  /** One poll of FR24 for this area. Sets `backoff` / `nextPollAt` for the caller's scheduler. */
+  async poll(): Promise<void> {
     this.status.lastAttempt = Date.now();
     try {
       const { lat, lon } = this.t.centre;
@@ -117,8 +116,8 @@ class Area {
       ]);
       this.rows = rows;
       this.t.pins.slice(0, 5).forEach((p, i) => { if (pins[i]) this.pinRows.set(`${p.kind}:${p.query}`, pins[i]!); });
-      this.status = { state: 'live', lastSuccess: Date.now(), lastAttempt: this.status.lastAttempt, error: null, pollMs: POLL_MS };
-      this.backoff = POLL_MS;
+      this.status = { state: 'live', lastSuccess: Date.now(), lastAttempt: this.status.lastAttempt, error: null, pollMs: config.pollMs };
+      this.backoff = config.pollMs;
     } catch (err) {
       const blocked = err instanceof HttpError && (err.status === 429 || err.status === 403);
       this.backoff = Math.min(MAX_BACKOFF_MS, blocked ? this.backoff * 2 : this.backoff * 1.5);
@@ -129,14 +128,12 @@ class Area {
         error: err instanceof Error ? err.message : String(err),
       };
     }
-    this.publish();
-    this.timer = setTimeout(() => void this.tick(), this.backoff);
+    this.nextPollAt = Date.now() + this.backoff;
   }
 
-  publish() {
-    const snap = this.build();
-    this.last = snap;
-    for (const s of this.subs) s(snap);
+  snapshot(): Snapshot {
+    this.last = this.build();
+    return this.last;
   }
 
   build(): Snapshot {
@@ -291,29 +288,32 @@ class Area {
   }
 }
 
-const areas = new Map<string, Area>();
-
-// Shared publicly, so cap how much polling strangers can cause: distinct areas, radius and pins.
-const MAX_AREAS = Number(process.env.MAX_AREAS ?? 4);
-
-export function subscribe(t: TrackingSettings, fn: Subscriber): (() => void) | null {
-  t = { ...t, radiusKm: Math.min(80, Math.max(1, Number(t.radiusKm) || 10)), pins: t.pins.slice(0, 5) };
-  const key = areaKey(t);
-  let area = areas.get(key);
-  if (!area) {
-    if (areas.size >= MAX_AREAS) return null;
-    area = new Area(key, t); areas.set(key, area);
-  }
-  area.subs.add(fn);
-  area.start();
-  if (area.last) fn(area.last);
-  return () => {
-    area!.subs.delete(fn);
-    if (!area!.subs.size) {
-      // keep the loop briefly so a quick settings round-trip doesn't drop history
-      setTimeout(() => { if (!area!.subs.size) { area!.stop(); areas.delete(key); } }, 30e3);
-    }
-  };
+/** Clamp what a client may ask for: the tracker is shared, so strangers can't make it poll more. */
+export function normalizeTracking(t: TrackingSettings): TrackingSettings {
+  return { ...t, radiusKm: Math.min(80, Math.max(1, Number(t.radiusKm) || 10)), pins: (t.pins ?? []).slice(0, 5) };
 }
 
-export const areaCount = () => areas.size;
+/** The set of areas being watched. At most config.maxAreas at once. */
+export class Areas {
+  map = new Map<string, Area>();
+  /** Existing or new area for these settings; null when the cap is reached. */
+  get(t: TrackingSettings): Area | null {
+    t = normalizeTracking(t);
+    const key = areaKey(t);
+    let a = this.map.get(key);
+    if (!a) {
+      if (this.map.size >= config.maxAreas) return null;
+      a = new Area(key, t);
+      this.map.set(key, a);
+    }
+    a.lastUsed = Date.now();
+    return a;
+  }
+  /** Forget areas nobody has watched for `graceMs` (a short grace keeps history across settings round-trips). */
+  prune(active: Set<string>, graceMs = 30e3) {
+    for (const [k, a] of this.map) {
+      if (active.has(k)) a.lastUsed = Date.now();
+      else if (Date.now() - a.lastUsed > graceMs) this.map.delete(k);
+    }
+  }
+}

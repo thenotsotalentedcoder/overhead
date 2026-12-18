@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS } from '../../shared/defaults';
 import type { AirportRef, FollowPin, MetricKey, Settings as S } from '../../shared/types';
 import { MapPicker } from './MapPicker';
 import { METRIC_LABEL } from '../format';
+import { searchAirports } from '../airports';
 
 // ---------- primitives ----------
 
@@ -68,7 +69,7 @@ function AirportSearch({ onPick, placeholder }: { onPick: (a: AirportRef) => voi
   useEffect(() => {
     if (dq.trim().length < 2) { setRes([]); return; }
     let live = true;
-    fetch(`/api/airports?q=${encodeURIComponent(dq)}`).then(r => r.json()).then(r => { if (live) setRes(r); }).catch(() => {});
+    void searchAirports(dq).then(r => { if (live) setRes(r); });
     return () => { live = false; };
   }, [dq]);
   return (

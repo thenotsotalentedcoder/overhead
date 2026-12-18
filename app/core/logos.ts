@@ -2,19 +2,21 @@
 //  1. soaring-symbols vector logos (MIT, bundled locally) — preferred, crisp at any size.
 //  2. FR24 operator logotype PNG (150 px wide) — fallback, proxied + cached; client only renders it small.
 //  3. none — the UI gives the airline name more room.
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { AIRLINE_LOGOS } from './geodata';
 import { getJson } from './fr24';
 import type { Airline, LogoRef } from '../shared/types';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const cacheFile = path.join(root, '.cache', 'operators.json');
-type Op = { name: string | null; iata: string | null; logo: string | null; checked: number };
-const ops: Record<string, Op> = fs.existsSync(cacheFile) ? JSON.parse(fs.readFileSync(cacheFile, 'utf8')) : {};
+// FR24 operator lookups (for airlines without a vector logo), kept in memory. A runtime may persist them:
+// the PC server writes a file, the Worker keeps them in Durable Object storage.
+export type Op = { name: string | null; iata: string | null; logo: string | null; checked: number };
+export const ops: Record<string, Op> = {};
 const pending = new Set<string>();
-const save = () => fs.writeFileSync(cacheFile, JSON.stringify(ops));
+let onChange: (all: Record<string, Op>) => void = () => {};
+export const persistOperators = (load: Record<string, Op> | null, save: (all: Record<string, Op>) => void) => {
+  if (load) Object.assign(ops, load);
+  onChange = save;
+};
+const save = () => onChange(ops);
 
 async function lookupOperator(icao: string) {
   if (pending.has(icao)) return;

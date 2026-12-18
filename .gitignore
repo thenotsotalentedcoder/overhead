@@ -20,3 +20,8 @@ app/screens/
 mockup/
 tools/
 .claude/
+
+# generated static data (rebuilt by `npm install`)
+app/web/public/data/
+app/web/public/static/
+.dev.vars

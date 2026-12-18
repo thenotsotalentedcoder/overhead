@@ -1,7 +1,9 @@
 // Builds compact static datasets the server needs from public-domain / MIT sources:
 //  - OurAirports airports.csv + runways.csv (public domain)  -> data/airports.json, data/runways.json
 //  - soaring-symbols airlines.json (MIT)                      -> data/airlines.json
-// Run: npm run data   (downloads into .cache/ if missing)
+//  + static files the browser / Cloudflare Worker read: web/public/data (airport search, 1° runway tiles),
+//    web/public/static (airline logos, flags)
+// Run: npm run data   (downloads into .cache/ if missing; also runs on npm install)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -106,4 +108,28 @@ for (const a of ss) {
 for (const k in al) delete al[k]._cargo;
 fs.writeFileSync(path.join(out, 'airlines.json'), JSON.stringify(al));
 
-console.log(`airports ${ap.length}, runway sets ${Object.keys(rw).length}, airline logos ${Object.keys(al).length}`);
+// ---- static files for the browser and the Worker ----
+const pub = path.join(root, 'web/public');
+const pubData = path.join(pub, 'data');
+fs.rmSync(path.join(pubData, 'tiles'), { recursive: true, force: true });
+fs.mkdirSync(path.join(pubData, 'tiles'), { recursive: true });
+
+// Airport search (client-side): [iata, icao, name, city, cc, lat, lon, size, sched]
+fs.writeFileSync(path.join(pubData, 'airports-search.json'),
+  JSON.stringify(ap.map(a => [a.iata, a.icao, a.name, a.city, a.cc, a.lat, a.lon, a.size, a.sched ? 1 : 0])));
+
+// 1°×1° tiles: medium/large airports (or any with scheduled service) with their runways.
+const tiles = {};
+for (const a of ap) {
+  if (!a.icao || (a.size < 2 && !a.sched)) continue;
+  const k = `${Math.floor(a.lat)}_${Math.floor(a.lon)}`;
+  (tiles[k] ||= { airports: [] }).airports.push({ ...a, runways: rw[a.icao] ?? [] });
+}
+for (const [k, t] of Object.entries(tiles)) fs.writeFileSync(path.join(pubData, 'tiles', `${k}.json`), JSON.stringify(t));
+
+// Logos (soaring-symbols, MIT) and flags (flag-icons, MIT), served as static files.
+const copyDir = (from, to) => { fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(from, to, { recursive: true }); };
+copyDir(path.join(root, 'node_modules/soaring-symbols/dist/airlines'), path.join(pub, 'static/airlines'));
+copyDir(path.join(root, 'node_modules/flag-icons/flags/4x3'), path.join(pub, 'static/flags'));
+
+console.log(`airports ${ap.length}, runway sets ${Object.keys(rw).length}, airline logos ${Object.keys(al).length}, tiles ${Object.keys(tiles).length}`);

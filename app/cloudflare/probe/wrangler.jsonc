@@ -1,5 +1,0 @@
-{
-  "name": "overhead-probe",
-  "main": "src/index.ts",
-  "compatibility_date": "2026-12-01"
-}

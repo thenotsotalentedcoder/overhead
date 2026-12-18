@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, KHI, withDefaults } from '../shared/defaults';
 import { aircraftLine, anchorPhrase, metricSlots, placeLine, statusLine, title } from '../web/format';
-import { decodeWx } from '../server/weather';
-import { cleanName, airlineForFlight } from '../server/logos';
+import { decodeWx } from '../core/weather';
+import { cleanName, airlineForFlight } from '../core/logos';
 import { elevationDeg } from '../shared/geo';
 import type { Flight } from '../shared/types';
 

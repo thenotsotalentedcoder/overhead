@@ -2,8 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { inferPhase, type Sample, type PhaseContext } from '../server/phase';
-import { runwaysNear } from '../server/geodata';
+import { inferPhase, type Sample, type PhaseContext } from '../core/phase';
+import { runwaysNear, loadAll } from '../core/geodata';
+
+loadAll(JSON.parse(fs.readFileSync(path.resolve(__dirname, '../data/airports.json'), 'utf8')), JSON.parse(fs.readFileSync(path.resolve(__dirname, '../data/runways.json'), 'utf8')));
 
 const raw = fs.readFileSync(path.resolve(__dirname, 'fixtures/karachi-2026-12-16.js'), 'utf8');
 const flights: any[] = JSON.parse(raw.slice(raw.indexOf('['), raw.lastIndexOf(']') + 1));
@@ -75,5 +77,14 @@ describe('caution', () => {
   it('returns null for level flight below cruise with no other evidence', () => {
     const s: Sample = { ts: 1000, lat: 26.5, lon: 64.0, alt: 12000, gs: 300, track: 90, onGround: false, vs: 0 };
     expect(inferPhase(s, [], { airports: [], originCode: null, destinationCode: null, takeoff: null, touchdown: null })).toBeNull();
+  });
+});
+
+describe('cloudflare tiles', () => {
+  it('the Karachi tile carries Jinnah International with both runways, for the Worker', () => {
+    const tile = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../web/public/data/tiles/24_67.json'), 'utf8'));
+    const khi = tile.airports.find((a: any) => a.icao === 'OPKC');
+    expect(khi?.iata).toBe('KHI');
+    expect(khi.runways.map((r: any) => r.le.id).sort()).toEqual(['07L', '07R']);
   });
 });

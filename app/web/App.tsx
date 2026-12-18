@@ -6,7 +6,8 @@ import { Controls } from './components/Controls';
 // The map library only loads when settings open, so the display stays light on older tablets.
 const SettingsSheet = lazy(() => import('./components/Settings').then(m => ({ default: m.SettingsSheet })));
 import { useScreenCare } from './components/ScreenCare';
-import type { Settings } from '../shared/types';
+import type { AirportRef, Settings } from '../shared/types';
+import { nearestAirport } from './airports';
 
 function useViewport() {
   const [vp, setVp] = useState({ w: innerWidth, h: innerHeight });
@@ -43,7 +44,7 @@ export function App() {
   const snap = useStore(x => x.snapshot);
   const vp = useViewport();
   const care = useScreenCare(s);
-  const [idleCode, setIdleCode] = useState<string | null>(null);
+  const [idleAirport, setIdleAirport] = useState<AirportRef | null>(null);
 
   useEffect(() => { startNet(); void loadDeviceFromServer(); }, []);
 
@@ -53,13 +54,13 @@ export function App() {
   // Quiet-screen airport: anchor, else the chosen airport, else the nearest airport with scheduled service.
   useEffect(() => {
     const t = s.tracking;
-    const code = t.anchor?.iata ?? t.anchor?.icao ?? (t.mode === 'airport' ? t.airport?.iata ?? t.airport?.icao : null);
-    if (code) { setIdleCode(code); return; }
+    const chosen = t.anchor ?? (t.mode === 'airport' ? t.airport : null);
+    if (chosen && (chosen.iata || chosen.icao)) { setIdleAirport(chosen); return; }
     let live = true;
-    fetch(`/api/airports/nearest?lat=${t.centre.lat}&lon=${t.centre.lon}`).then(r => r.json()).then(a => { if (live) setIdleCode(a?.iata ?? a?.icao ?? null); }).catch(() => {});
+    void nearestAirport(t.centre.lat, t.centre.lon).then(a => { if (live) setIdleAirport(a); });
     return () => { live = false; };
   }, [s.tracking.anchor, s.tracking.airport, s.tracking.mode, s.tracking.centre.lat, s.tracking.centre.lon]);
-  useEffect(() => { watchIdle(idleCode); }, [idleCode]);
+  useEffect(() => { watchIdle(idleAirport); }, [idleAirport]);
 
   // While the settings sheet is open the screen previews in the remaining space, so scale to that.
   const sheetW = settingsOpen && vp.w >= vp.h ? Math.min(560, vp.w) : 0;

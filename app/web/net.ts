@@ -1,10 +1,10 @@
 // Live channel with quiet automatic reconnect.
 import { useStore } from './state';
-import type { IdleInfo, Snapshot, TrackingSettings } from '../shared/types';
+import type { AirportRef, IdleInfo, Snapshot, TrackingSettings } from '../shared/types';
 
 let ws: WebSocket | null = null;
 let wantTracking: TrackingSettings | null = null;
-let wantIdle: string | null = null;
+let wantIdle: { type: 'idle'; code: string; lat?: number; lon?: number } | null = null;
 let retry = 1000;
 
 function send(m: unknown) { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); }
@@ -18,7 +18,7 @@ function connect() {
     retry = 1000;
     useStore.getState().set({ conn: 'open' });
     if (wantTracking) send({ type: 'subscribe', tracking: wantTracking });
-    if (wantIdle) send({ type: 'idle', code: wantIdle });
+    if (wantIdle) send(wantIdle);
   };
   ws.onmessage = e => {
     let m: Snapshot | IdleInfo | { type: 'busy' };
@@ -43,8 +43,11 @@ export function track(t: TrackingSettings) {
   if (!same) { useStore.getState().set({ snapshot: null }); send({ type: 'subscribe', tracking: t }); }
 }
 
-export function watchIdle(code: string | null) {
-  if (code === wantIdle) return;
-  wantIdle = code;
-  if (code) send({ type: 'idle', code });
+/** The airport whose schedule, weather and runway direction the quiet screen shows. */
+export function watchIdle(a: AirportRef | null) {
+  const code = a?.iata ?? a?.icao ?? null;
+  if (code === (wantIdle?.code ?? null)) return;
+  // lat/lon let the Cloudflare tracker load just the runway tile it needs.
+  wantIdle = code ? { type: 'idle', code, lat: a?.lat ?? undefined, lon: a?.lon ?? undefined } : null;
+  if (wantIdle) send(wantIdle);
 }

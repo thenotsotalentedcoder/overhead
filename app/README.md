@@ -18,13 +18,31 @@ npm start            # build the web app and serve it on http://127.0.0.1:4180
 
 Keys: `S` settings, `Space` pause rotation, `→` next aircraft, `F` full screen. A tap or mouse move shows the controls.
 
+## Deploy on Cloudflare (free plan)
+
+Same app, with no PC needed: static files are served free, and one Durable Object polls FR24 while a screen is open. FR24 accepts Cloudflare's network (checked with a probe Worker on 2026-12-18).
+
+In the dashboard, go to **Workers & Pages → Create → Import a repository → overhead** and set:
+
+| Setting | Value |
+|---|---|
+| Project name | `overhead` (must match `wrangler.jsonc`) |
+| Root directory | `app` |
+| Build command | `npm run build` |
+| Deploy command | `npx wrangler deploy` |
+| Variables (optional) | `HOME_LAT`, `HOME_LON`, `HOME_LABEL`: where first-time visitors start. Without them it starts on Karachi, and anyone can set their own spot in Settings. |
+
+Every push to `main` redeploys. To test the Cloudflare version locally: `npm run cf:dev` (http://127.0.0.1:8787).
+
+**Staying inside the free plan:** static files (the app, logos, flags, airport data) never invoke the Worker. Only `/api/*` and `/ws` do. The tracker polls every 4 s only while a screen is connected, and stops when the last one closes. With a screen open all day that is about 21,600 Durable Object alarms against a 100,000-a-day allowance. The Workers Free plan never bills; over a limit, requests simply fail until 00:00 UTC. To pause it, go to **Settings → Domains & Routes** and turn off `workers.dev`.
+
 ## How it works
 
 ```
-FR24 live feed ──┐   one poll per watched area, every 4 s, shared by every screen watching it
-FR24 flight info ┼─► server/tracker.ts ──WebSocket──► web/ (React)
-FR24 schedule ───┤   phases, priority, geometry       rotation, layouts, settings
-NOAA METAR ──────┘   server/idle.ts (quiet screen)
+FR24 live feed ──┐   core/: one poll per watched area, every 4 s,      ──WebSocket──► web/ (React)
+FR24 flight info ┼─► shared by every screen; phases, priority,           rotation, layouts, settings
+FR24 schedule ───┤   geometry, runway direction, quiet-screen data
+NOAA METAR ──────┘   run by server/ (PC, curl) or worker/ (Cloudflare, Durable Object alarms)
 ```
 
 - **Data:** the Flightradar24 public web feed. It's the only free source with Karachi coverage; the community ADS-B networks have no receivers there. Requests go through `curl`, because FR24's bot protection rejects Node's own HTTP client.
@@ -36,7 +54,9 @@ NOAA METAR ──────┘   server/idle.ts (quiet screen)
 
 ## Layout
 
-- `server/`: tracker, FR24 client, phase inference, weather, logos.
+- `core/`: tracker, FR24 client, phase inference, runway direction, weather, logos. Shared by both runtimes.
+- `server/`: the PC runtime (Fastify, curl transport, JSON-file settings).
+- `worker/`: the Cloudflare runtime (Worker plus a Durable Object for the live channel and settings).
 - `shared/`: types, defaults, geometry.
 - `web/`: the display, settings and styles.
 - `DESIGN.md`: the design system.

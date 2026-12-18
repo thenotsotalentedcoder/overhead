@@ -1,41 +1,37 @@
 // Flightradar24 public web endpoints (unofficial; private personal use only).
 // Every parser is defensive: FR24 omits fields freely, and an absent field must stay null, never be guessed.
 
-import { execFile } from 'node:child_process';
-
-const UA ='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+export const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+export const FR24_HEADERS = { 'User-Agent': UA, Referer: 'https://www.flightradar24.com/' };
 
 export class HttpError extends Error {
   constructor(public status: number, url: string) { super(`HTTP ${status} for ${new URL(url).pathname}`); }
 }
 
-// Transport: curl. FR24's bot protection rejects Node's own HTTP client (fetch and https both get 403 on the
-// detail, search and schedule endpoints) but accepts curl, so every request goes through curl for consistency.
-// Verified 2026-12-18 on this machine.
-const STATUS_MARK = '\n__HTTP_STATUS__';
-export function getRaw(url: string, timeoutMs = 8000, binary = false): Promise<{ status: number; body: Buffer }> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      'curl',
-      ['-s', '--compressed', '-L', '--max-time', String(Math.ceil(timeoutMs / 1000)), '-A', UA,
-        '-H', binary ? 'Accept: image/*' : 'Accept: application/json', '-H', 'Referer: https://www.flightradar24.com/',
-        '-w', STATUS_MARK + '%{http_code}', url],
-      { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024, windowsHide: true },
-      (err, stdout) => {
-        if (err && !stdout?.length) return reject(new Error(`network error: ${err.message.split('\n')[0]}`));
-        const idx = stdout.lastIndexOf(STATUS_MARK);
-        if (idx < 0) return reject(new Error('network error: no response'));
-        const status = Number(stdout.subarray(idx + STATUS_MARK.length).toString());
-        resolve({ status, body: stdout.subarray(0, idx) });
-      },
-    );
-  });
-}
+/**
+ * How HTTP requests are made depends on where Overhead runs:
+ *  - PC (Node): curl. FR24's bot protection rejects Node's own HTTP client but accepts curl (verified 2026-12-18).
+ *  - Cloudflare Worker: fetch(). FR24 accepts Cloudflare's network (verified with a probe Worker, 2026-12-18).
+ * The runtime installs its transport at startup with setTransport().
+ */
+export type Transport = (url: string, timeoutMs: number, binary: boolean) => Promise<{ status: number; body: Uint8Array }>;
+
+let transport: Transport = async (url, timeoutMs, binary) => {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, { headers: { ...FR24_HEADERS, Accept: binary ? 'image/*' : 'application/json' }, signal: ctrl.signal });
+    return { status: r.status, body: new Uint8Array(await r.arrayBuffer()) };
+  } finally { clearTimeout(t); }
+};
+export const setTransport = (t: Transport) => { transport = t; };
+
+export const getRaw = (url: string, timeoutMs = 8000, binary = false) => transport(url, timeoutMs, binary);
 
 export async function getJson<T = any>(url: string, timeoutMs = 8000): Promise<T> {
   const { status, body } = await getRaw(url, timeoutMs);
   if (status < 200 || status >= 300) throw new HttpError(status || 599, url);
-  return JSON.parse(body.toString('utf8')) as T;
+  return JSON.parse(new TextDecoder().decode(body)) as T;
 }
 
 // ---------- Live feed ----------
