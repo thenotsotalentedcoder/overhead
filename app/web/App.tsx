@@ -21,24 +21,16 @@ function useViewport() {
   return vp;
 }
 
-const DIST = { desk: 1, room: 1.2, lounge: 1.4 } as const;
+const DIST = { desk: 1, room: 1.15, lounge: 1.3 } as const;
 
-function hexMix(hex: string, amount: number, base = '#000000') {
-  const p = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-  const [a, b] = [p(hex.length === 7 ? hex : '#000000'), p(base)];
-  return `rgb(${a.map((v, i) => Math.round(b[i] + (v - b[i]) * amount)).join(',')})`;
-}
-
-function themeVars(s: Settings, airlineColor: string | null): Record<string, string> {
-  const a = s.display.appearance;
-  switch (a.theme) {
-    case 'midnight': return { '--bg': '#05080F', '--ink-1': '#E4E9F2', '--ink-2': '#98A2B3', '--ink-3': '#5F6878', '--accent': '#8FB4FF' };
-    case 'amber': return { '--bg': '#000000', '--ink-1': '#FFB347', '--ink-2': '#C98A35', '--ink-3': '#7A5523', '--accent': '#FFB347' };
-    case 'airline': return { '--bg': airlineColor ? hexMix(airlineColor, 0.16) : '#000000', '--accent': airlineColor ?? '#ECEBE4' };
-    case 'custom': return { '--bg': hexMix(a.custom, 0.1), '--ink-2': hexMix(a.custom, 0.45, '#A6A49B'), '--accent': a.custom };
-    default: return {};
-  }
-}
+// Lettering colours. Near-black background and soft (never pure white) ink: calm on IPS, LCD and OLED alike.
+const THEMES: Record<Settings['display']['appearance']['theme'], Record<string, string>> = {
+  amber: { '--ink-1': '#F4B04E', '--ink-2': '#C08A44', '--ink-3': '#7A5A31', '--accent': '#FFD08A', '--rule': '#2B2116' },
+  white: { '--ink-1': '#E9E4D8', '--ink-2': '#A49E91', '--ink-3': '#6B665C', '--accent': '#F4B04E', '--rule': '#26241F' },
+  green: { '--ink-1': '#8EE6A2', '--ink-2': '#62A877', '--ink-3': '#3F6B4C', '--accent': '#C9F7D3', '--rule': '#17261C' },
+  red: { '--ink-1': '#F28C74', '--ink-2': '#B76A58', '--ink-3': '#74453A', '--accent': '#FFC3B4', '--rule': '#2A1814' },
+  colour: { '--ink-1': '#E9E4D8', '--ink-2': '#A49E91', '--ink-3': '#6B665C', '--accent': '#F4B04E', '--rule': '#26241F' },
+};
 
 export function App() {
   const s = useView();
@@ -97,26 +89,25 @@ export function App() {
   useEffect(() => { watchIdle(idleAirport); }, [idleAirport]);
 
   // While the settings sheet is open the screen previews in the remaining space, so scale to that.
-  const sheetW = settingsOpen && vp.w >= vp.h ? Math.min(560, vp.w) : 0;
-  const sheetH = settingsOpen && vp.w < vp.h ? vp.h * 0.55 : 0;
+  const sheetW = settingsOpen && vp.w >= vp.h ? Math.min(760, Math.max(560, vp.w * 0.44)) : 0;
+  const sheetH = settingsOpen && vp.w < vp.h ? vp.h * 0.6 : 0;
   const area = { w: vp.w - sheetW, h: vp.h - sheetH };
   const orient = s.display.viewing.orientation === 'auto' ? (vp.w >= vp.h ? 'landscape' : 'portrait') : s.display.viewing.orientation;
-  const unit = (orient === 'portrait' ? Math.min(area.h / 160, area.w / 100) : Math.min(area.h / 100, area.w / 160)) * DIST[s.display.viewing.distance] * s.display.appearance.scale;
-  const featuredColor = snap?.flights[0]?.airline?.color ?? null;
+  const unit = (orient === 'portrait' ? Math.min(area.h / 160, area.w / 100) : Math.min(area.h / 100, area.w / 160)) * DIST[s.display.viewing.distance];
   const a = s.display.appearance;
+  const brand = a.theme === 'colour' ? snap?.flights[0]?.airline?.color ?? null : null;
   const style = {
     '--u': `${unit}px`,
-    '--w': a.weight,
-    '--track': `${a.spacing}em`,
     '--dim': String(1 - care.level),
     '--shift-x': `${care.shift.x}px`,
     '--shift-y': `${care.shift.y}px`,
-    ...themeVars(s, featuredColor),
+    ...THEMES[a.theme],
+    ...(brand ? { '--brand': brand } : {}),
   } as CSSProperties;
 
   return (
     <div
-      className={`app theme-${a.theme} font-${a.font} ${orient} layout-${s.display.layout} ${s.display.motion.reduced ? 'reduced' : ''} ${s.display.motion.lightweight ? 'light' : ''} ${settingsOpen ? 'previewing' : ''}`}
+      className={`app theme-${a.theme} ${orient} layout-${s.display.layout} ${s.display.motion.reduced ? 'reduced' : ''} ${s.display.motion.lightweight ? 'light' : ''} ${settingsOpen ? 'previewing' : ''}`}
       style={style}
       onPointerDown={() => { getRadio().unlock(); if (care.sleeping) care.wake(); }}
     >

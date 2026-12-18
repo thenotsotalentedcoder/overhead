@@ -74,7 +74,7 @@ export function RadioMark({ s }: { s: Settings }) {
   const v = useRadio();
   const a = s.display.audio;
   if (!a.on || v.state === 'off') return null;
-  if (v.state === 'needs-tap') return <div className="radio-mark tap">Tap to resume Karachi ATC</div>;
+  if (v.state === 'needs-tap') return <div className="radio-mark tap">Tap to start Karachi ATC</div>;
   const healthy = v.state === 'live' && !v.muted;
   if (!a.indicator && healthy) return null;
 
@@ -82,7 +82,7 @@ export function RadioMark({ s }: { s: Settings }) {
   const showWave = v.state === 'live' && v.meter && motionOk;
   return (
     <div className={`radio-mark ${v.state} ${v.transmitting ? 'tx' : ''}`} aria-label={`Karachi ATC: ${radioLabel(v)}`}>
-      {showWave && <Waveform dots={s.display.layout === 'retro'} />}
+      {showWave && <Waveform dots />}
       <span className="rm-label">{radioLabel(v)}</span>
     </div>
   );

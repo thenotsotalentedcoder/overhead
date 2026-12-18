@@ -1,3 +1,5 @@
+// Settings: a device "service menu". One section at a time (no long scroll, nothing overlapping), sections on the
+// left, the live LED panel previewing every change to the right until Apply.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStore, savePresets } from '../state';
 import { DEFAULT_SETTINGS } from '../../shared/defaults';
@@ -6,53 +8,58 @@ import { MapPicker } from './MapPicker';
 import { METRIC_LABEL } from '../format';
 import { searchAirports } from '../airports';
 import { useRadio, getRadio, FEED_LABEL, FEED_DETAIL, LIVEATC_PLAYER } from '../radio';
+import { radioLabel } from '../radioLabel';
 
 // ---------- primitives ----------
 
-function Seg<T extends string | number>({ label, value, options, onChange, hint }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; hint?: string }) {
+function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <fieldset className="field seg">
-      <legend>{label}</legend>
-      <div className="seg-row" role="radiogroup" aria-label={label}>
+    <div className="f">
+      <div className="f-label">{label}</div>
+      <div className="f-body">{children}</div>
+      {hint && <p className="f-hint">{hint}</p>}
+    </div>
+  );
+}
+
+function Choice<T extends string | number>({ label, value, options, onChange, hint }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; hint?: ReactNode }) {
+  return (
+    <Field label={label} hint={hint}>
+      <div className="choices" role="radiogroup" aria-label={label}>
         {options.map(([v, l]) => (
           <button key={String(v)} type="button" role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{l}</button>
         ))}
       </div>
-      {hint && <p className="hint">{hint}</p>}
-    </fieldset>
+    </Field>
   );
 }
 
-function Toggle({ label, checked, onChange, hint, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; hint?: string; disabled?: boolean }) {
+function OnOff({ label, checked, onChange, hint, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; hint?: ReactNode; disabled?: boolean }) {
   return (
-    <label className={`field toggle ${disabled ? 'disabled' : ''}`}>
-      <span className="tl">{label}{hint && <span className="hint">{hint}</span>}</span>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
-      <span className="switch" aria-hidden="true" />
-    </label>
+    <Choice label={label} hint={hint} value={checked ? 1 : 0} options={disabled ? [[0, 'Off']] : [[1, 'On'], [0, 'Off']]} onChange={v => onChange(v === 1)} />
   );
 }
 
-function Range({ label, value, min, max, step, onChange, fmt }: { label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; fmt: (v: number) => string }) {
+function Range({ label, value, min, max, step, onChange, fmt, hint }: { label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; fmt: (v: number) => string; hint?: ReactNode }) {
+  const cells = 24, lit = Math.round(((value - min) / (max - min)) * cells);
   return (
-    <label className="field range">
-      <span className="rl"><span>{label}</span><output>{fmt(value)}</output></span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))} />
-    </label>
+    <Field label={label} hint={hint}>
+      <div className="range">
+        <div className="range-bar" aria-hidden="true">{Array.from({ length: cells }, (_, i) => <i key={i} className={i < lit ? 'on' : ''} />)}</div>
+        <input type="range" min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))} aria-label={label} />
+        <output>{fmt(value)}</output>
+      </div>
+    </Field>
   );
 }
 
 function TimeRange({ from, to, onChange }: { from: string; to: string; onChange: (f: string, t: string) => void }) {
   return (
-    <div className="field timerange">
+    <div className="timerange">
       <label>From <input type="time" value={from} onChange={e => onChange(e.target.value, to)} /></label>
       <label>to <input type="time" value={to} onChange={e => onChange(from, e.target.value)} /></label>
     </div>
   );
-}
-
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return <section className="s-section" id={`s-${id}`}><h3>{title}</h3>{children}</section>;
 }
 
 // ---------- searches ----------
@@ -75,7 +82,7 @@ function AirportSearch({ onPick, placeholder }: { onPick: (a: AirportRef) => voi
   }, [dq]);
   return (
     <div className="search">
-      <input type="search" value={q} placeholder={placeholder} onChange={e => setQ(e.target.value)} aria-label={placeholder} />
+      <input type="search" value={q} placeholder={placeholder} onChange={e => setQ(e.target.value)} aria-label={placeholder} spellCheck={false} />
       {res.length > 0 && (
         <ul className="results">
           {res.map(a => (
@@ -110,9 +117,9 @@ function FollowSearch({ onAdd, disabled }: { onAdd: (p: FollowPin) => void; disa
   }, [dq]);
   return (
     <div className="search">
-      <input type="search" value={q} disabled={disabled} placeholder="Flight number, callsign or registration" onChange={e => setQ(e.target.value)} aria-label="Search flights" />
-      {err && <p className="hint">Search is unavailable right now</p>}
-      {res && res.length === 0 && <p className="hint">No matching flights or aircraft</p>}
+      <input type="search" value={q} disabled={disabled} placeholder="Flight number, callsign or registration" onChange={e => setQ(e.target.value)} aria-label="Search flights" spellCheck={false} />
+      {err && <p className="f-hint">Search is unavailable right now</p>}
+      {res && res.length === 0 && <p className="f-hint">No matching flights or aircraft</p>}
       {res && res.length > 0 && (
         <ul className="results">
           {res.slice(0, 8).map(h => (
@@ -132,44 +139,43 @@ function FollowSearch({ onAdd, disabled }: { onAdd: (p: FollowPin) => void; disa
 
 // ---------- radio ----------
 
-function RadioSettings({ d, up }: { d: S['display']; up: (fn: (s: S) => void) => void }) {
+function RadioSection({ d, up }: { d: S['display']; up: (fn: (s: S) => void) => void }) {
   const v = useRadio();
   const a = d.audio;
   const status = !a.on ? 'Off'
-    : v.state === 'off' ? 'Paused (quiet screen, or the screen is asleep)'
-      : v.state === 'needs-tap' ? 'Tap anywhere to start the sound'
+    : v.state === 'off' ? 'Paused: quiet screen, or the screen is asleep'
+      : v.state === 'needs-tap' ? 'Tap anywhere on the screen to start the sound'
         : v.state === 'live' ? `Playing live${v.meter ? (v.transmitting ? ' · someone is talking' : v.quietFor != null && v.quietFor >= 60 ? ` · quiet for ${Math.floor(v.quietFor / 60)} min` : ' · quiet channel') : ''}${v.muted ? ' · muted' : ''}`
           : v.state === 'buffering' ? 'Connected · waiting for audio from Karachi'
-            : v.state === 'connecting' || v.state === 'reconnecting' ? 'Connecting… (this feed can take a few seconds)'
-              : v.reason === 'down' ? `LiveATC's Karachi feed is down · retrying${v.retryIn != null ? ` in ${v.retryIn} s` : ''}`
-                : v.reason === 'verify' ? 'LiveATC wants to check this browser: open the feed once below, then it reconnects'
-                  : v.reason === 'offline' ? 'No internet connection'
-                    : `Can't reach the feed · retrying${v.retryIn != null ? ` in ${v.retryIn} s` : ''}`;
+            : v.state === 'connecting' || v.state === 'reconnecting' ? 'Connecting… this feed can take a few seconds'
+              : radioLabel(v);
   return (
     <>
-      <Toggle label="Play Karachi air traffic control" hint={`${FEED_LABEL} · ${FEED_DETAIL}. The channel can be silent for minutes; that's normal.`}
-        checked={a.on} onChange={on => up(s => { s.display.audio.on = on; })} />
-      <p className="hint radio-status" aria-live="polite">{status}{a.on && v.sleepAt ? ` · stops at ${new Date(v.sleepAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}</p>
+      <OnOff label="Karachi air traffic control" checked={a.on} onChange={on => up(s => { s.display.audio.on = on; })}
+        hint={<>{FEED_LABEL} · {FEED_DETAIL}. Silence for minutes at a time is normal.</>} />
+      <div className="status-line" aria-live="polite">{status}{a.on && v.sleepAt ? ` · stops at ${new Date(v.sleepAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}</div>
       <Range label="Volume" value={a.volume} min={0} max={1} step={0.05} onChange={x => up(s => { s.display.audio.volume = x; })} fmt={x => `${Math.round(x * 100)}%`} />
-      <Seg label="Sleep timer" value={a.sleepMin} options={[[0, 'Off'], [30, '30 min'], [60, '1 hour'], [120, '2 hours']]} onChange={x => up(s => { s.display.audio.sleepMin = x; })} />
-      <Toggle label="Keep playing on the quiet screen" hint="Off: the radio plays only while aircraft are shown" checked={a.keepOnIdle} onChange={x => up(s => { s.display.audio.keepOnIdle = x; })} />
-      <Toggle label="Quieter at night" hint="Half volume while night dimming is on" checked={a.nightQuieter} onChange={x => up(s => { s.display.audio.nightQuieter = x; })} />
-      <Toggle label="Show the ATC mark on screen" hint="A small mark with a level meter that lights up only when someone transmits" checked={a.indicator} onChange={x => up(s => { s.display.audio.indicator = x; })} />
+      <Choice label="Sleep timer" value={a.sleepMin} options={[[0, 'Off'], [30, '30 min'], [60, '1 hour'], [120, '2 hours']]} onChange={x => up(s => { s.display.audio.sleepMin = x; })} />
+      <OnOff label="Keep playing on the clock screen" hint="Off: the radio plays only while aircraft are shown" checked={a.keepOnIdle} onChange={x => up(s => { s.display.audio.keepOnIdle = x; })} />
+      <OnOff label="Quieter at night" hint="Half volume while night dimming is on" checked={a.nightQuieter} onChange={x => up(s => { s.display.audio.nightQuieter = x; })} />
+      <OnOff label="ATC mark on screen" hint="A small trace that moves only with real transmissions" checked={a.indicator} onChange={x => up(s => { s.display.audio.indicator = x; })} />
       <div className="row">
-        <button type="button" className="btn quiet" onClick={() => getRadio().setMuted(!getRadio().isMuted())}>Mute / unmute</button>
-        {v.reason === 'verify' && <a className="btn" href="https://d.liveatc.net/opkc" target="_blank" rel="noreferrer">Open the feed to verify</a>}
-        <a className="btn quiet" href={LIVEATC_PLAYER} target="_blank" rel="noreferrer">Open LiveATC's own player</a>
+        <button type="button" className="key" onClick={() => getRadio().setMuted(!getRadio().isMuted())}>{v.muted ? 'Unmute' : 'Mute'}</button>
+        {v.reason === 'verify' && <a className="key" href="https://d.liveatc.net/opkc" target="_blank" rel="noreferrer">Open the feed to verify</a>}
+        <a className="key quiet" href={LIVEATC_PLAYER} target="_blank" rel="noreferrer">LiveATC player</a>
       </div>
     </>
   );
 }
 
-// ---------- the sheet ----------
+// ---------- the menu ----------
 
-const NAV: [string, string][] = [
-  ['where', 'Location'], ['layout', 'Layout'], ['content', 'Content'], ['metrics', 'Metrics'], ['units', 'Units & time'],
-  ['rotation', 'Rotation'], ['look', 'Appearance'], ['screen', 'Screen care'], ['idle', 'Quiet screen'], ['radio', 'Radio'], ['presets', 'Presets'],
-];
+const SECTIONS = [
+  ['place', 'Location'], ['flights', 'Flights'], ['layout', 'Layout'], ['show', 'Show'], ['readouts', 'Readouts'],
+  ['time', 'Time'], ['rotation', 'Rotation'], ['panel', 'Panel'], ['care', 'Screen care'], ['clock', 'Clock screen'],
+  ['radio', 'ATC radio'], ['presets', 'Presets'],
+] as const;
+type SectionId = typeof SECTIONS[number][0];
 
 export function SettingsSheet() {
   const draft = useStore(s => s.draft);
@@ -177,11 +183,18 @@ export function SettingsSheet() {
   const presets = useStore(s => s.presets);
   const set = useStore(s => s.set);
   const apply = useStore(s => s.apply);
+  const [tab, setTab] = useState<SectionId>('place');
   const [presetName, setPresetName] = useState('');
   const [geoMsg, setGeoMsg] = useState<string | null>(null);
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(settings), [draft, settings]);
-  if (!draft) return null;
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') set({ settingsOpen: false, draft: null }); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [set]);
+
+  if (!draft) return null;
   const up = (fn: (s: S) => void) => { const c = structuredClone(draft); fn(c); set({ draft: c }); };
   const t = draft.tracking, d = draft.display;
   const close = () => set({ settingsOpen: false, draft: null });
@@ -192,7 +205,7 @@ export function SettingsSheet() {
     setGeoMsg('Finding this device…');
     navigator.geolocation.getCurrentPosition(
       p => {
-        setGeoMsg(`Located to within ${Math.round(p.coords.accuracy)} m`);
+        setGeoMsg(`Found, to within ${Math.round(p.coords.accuracy)} m`);
         up(s => {
           const place = { lat: +p.coords.latitude.toFixed(5), lon: +p.coords.longitude.toFixed(5), label: 'This device', source: 'device' as const };
           s.tracking.viewer = place;
@@ -203,197 +216,214 @@ export function SettingsSheet() {
       { enableHighAccuracy: true, timeout: 15000 },
     );
   };
-
   const metricsAll: MetricKey[] = ['altitude', 'speed', 'vspeed', 'track', 'distance', 'direction', 'elevation', 'eta', 'remaining'];
+  const SEC = [2, 3, 5, 8, 10, 15, 20, 30];
+
+  const body: Record<SectionId, ReactNode> = {
+    place: (
+      <>
+        <Choice label="Watch" value={t.mode} options={[['nearby', 'Around a point'], ['airport', 'An airport']]} onChange={v => up(s => {
+          s.tracking.mode = v;
+          if (v === 'nearby' && s.tracking.viewer) s.tracking.centre = { ...s.tracking.viewer };
+          if (v === 'airport' && s.tracking.airport?.lat != null) s.tracking.centre = { lat: s.tracking.airport.lat, lon: s.tracking.airport.lon!, label: s.tracking.airport.name ?? 'Airport', source: 'airport' };
+        })} />
+        {t.mode === 'airport' && (
+          <Field label="Airport" hint={t.airport ? <>Centred on {t.airport.name}{t.airport.iata ? ` (${t.airport.iata})` : ''}</> : 'Search by name, IATA or ICAO code'}>
+            <AirportSearch placeholder="Karachi, KHI or OPKC" onPick={a => up(s => {
+              s.tracking.airport = a;
+              if (a.lat != null && a.lon != null) s.tracking.centre = { lat: a.lat, lon: a.lon, label: a.name ?? a.iata ?? 'Airport', source: 'airport' };
+            })} />
+          </Field>
+        )}
+        <Field label="Map" hint={<>{t.mode === 'nearby' ? 'Tap the map or drag the pin to where you are.' : 'Tap the map to move the circle away from the airport.'} <span className="mono">{t.centre.lat.toFixed(4)}, {t.centre.lon.toFixed(4)}</span></>}>
+          <MapPicker lat={t.centre.lat} lon={t.centre.lon} radiusKm={t.radiusKm} viewer={t.viewer}
+            onPick={(lat, lon) => up(s => {
+              s.tracking.centre = { lat: +lat.toFixed(5), lon: +lon.toFixed(5), label: 'Map pin', source: 'pin' };
+              if (s.tracking.mode === 'nearby') s.tracking.viewer = { ...s.tracking.centre, label: 'You' };
+              if (s.tracking.mode === 'airport') s.tracking.airport = null;
+            })} />
+          <div className="row">
+            <button type="button" className="key" onClick={useDevice}>Use this device's location</button>
+            {geoMsg && <span className="f-hint inline">{geoMsg}</span>}
+          </div>
+        </Field>
+        <Range label="Radius" value={t.radiusKm} min={1} max={80} step={1} onChange={v => up(s => { s.tracking.radiusKm = v; })} fmt={v => `${v} km`} />
+        <OnOff label="Early warning" hint="Also show aircraft about to cross into the circle, up to two minutes ahead" checked={t.earlyWarning} onChange={v => up(s => { s.tracking.earlyWarning = v; })} />
+        <OnOff label="Distances from where I am" hint={t.viewer ? 'Measured from your pin' : 'Off: measured from the centre of the circle'} checked={!!t.viewer}
+          onChange={v => up(s => { s.tracking.viewer = v ? { ...s.tracking.centre, label: 'You' } : null; })} />
+      </>
+    ),
+    flights: (
+      <>
+        <Field label="Anchor airport" hint={t.anchor ? <>Flights to and from {t.anchor.city ?? t.anchor.name} read “Arriving from…” and “Departing to…”</> : 'None'}>
+          <div className="row">
+            <AirportSearch placeholder="Set the anchor airport" onPick={a => up(s => { s.tracking.anchor = a; })} />
+            {t.anchor && <button type="button" className="key quiet" onClick={() => up(s => { s.tracking.anchor = null; })}>Clear</button>}
+          </div>
+        </Field>
+        <Field label="Follow a flight" hint="A followed flight comes first, even outside the circle. Up to five.">
+          <FollowSearch disabled={t.pins.length >= 5} onAdd={p => up(s => { if (!s.tracking.pins.some(x => x.kind === p.kind && x.query === p.query)) s.tracking.pins.push(p); })} />
+          {t.pins.length > 0 && (
+            <ul className="list">
+              {t.pins.map(p => (
+                <li key={p.kind + p.query}><span>{p.label}</span><button type="button" className="key quiet" onClick={() => up(s => { s.tracking.pins = s.tracking.pins.filter(x => !(x.kind === p.kind && x.query === p.query)); })}>Remove</button></li>
+              ))}
+            </ul>
+          )}
+        </Field>
+        <Choice label="After a followed flight lands" value={t.afterLanding.mode} options={[['return', 'Back to local traffic'], ['keep', 'Keep it pinned']]} onChange={v => up(s => { s.tracking.afterLanding.mode = v; })} />
+        {t.afterLanding.mode === 'return' && <Range label="Back after" value={t.afterLanding.delayMin} min={0} max={60} step={5} onChange={v => up(s => { s.tracking.afterLanding.delayMin = v; })} fmt={v => (v ? `${v} min` : 'Right away')} />}
+        <Choice label="Show first" value={t.preference} options={[['priority', 'Overhead & approaching'], ['nearest', 'Nearest'], ['airport-activity', 'Takeoffs & landings']]} onChange={v => up(s => { s.tracking.preference = v; })} />
+      </>
+    ),
+    layout: (
+      <>
+        <Choice label="Layout" value={d.layout} options={[['classic', 'Classic'], ['technical', 'Technical'], ['journey', 'Journey'], ['board', 'Flight strips']]} onChange={v => up(s => { s.display.layout = v; })}
+          hint={{ classic: 'Logo, route and aircraft. Nothing else.', technical: 'Classic plus live altitude, speed and other readouts.', journey: 'Progress bar, takeoff time, landing estimate and time remaining.', board: 'The featured flight, with the next aircraft on a rack of ATC flight progress strips.' }[d.layout]} />
+        <Choice label="Orientation" value={d.viewing.orientation} options={[['auto', 'Follow the screen'], ['landscape', 'Landscape'], ['portrait', 'Portrait']]} onChange={v => up(s => { s.display.viewing.orientation = v; })} />
+        <Choice label="Detail" value={d.appearance.density} options={[['minimal', 'Minimal'], ['standard', 'Standard'], ['detailed', 'Detailed']]} onChange={v => up(s => { s.display.appearance.density = v; })}
+          hint={{ minimal: 'Flight and route only.', standard: 'Flight, route, places, aircraft and what it is doing.', detailed: 'Adds the registration.' }[d.appearance.density]} />
+      </>
+    ),
+    show: (
+      <>
+        <Choice label="Title" value={d.title} options={[['airline', 'Airline'], ['flight', 'Flight number'], ['callsign', 'Callsign'], ['reg', 'Registration']]} onChange={v => up(s => { s.display.title = v; })} hint="With a logo on the panel, the airline name isn't printed again." />
+        <Choice label="Flight number style" value={d.flightId} options={[['iata', 'IATA · FZ336'], ['icao', 'ICAO · FDB336']]} onChange={v => up(s => { s.display.flightId = v; })} />
+        <Choice label="Logo" value={d.logo} options={[['large', 'Large'], ['medium', 'Medium'], ['small', 'Small'], ['hidden', 'Off']]} onChange={v => up(s => { s.display.logo = v; })} />
+        <Choice label="Airport codes" value={d.route.codes} options={[['iata', 'IATA · KHI'], ['icao', 'ICAO · OPKC']]} onChange={v => up(s => { s.display.route.codes = v; })} />
+        <Choice label="Under the codes" value={d.route.airportNames ? 'names' : d.route.cities ? 'cities' : 'none'} options={[['cities', 'Cities'], ['names', 'Airport names'], ['none', 'Nothing']]}
+          onChange={v => up(s => { s.display.route.cities = v === 'cities'; s.display.route.airportNames = v === 'names'; })} />
+        <OnOff label="Countries" checked={d.route.countries} onChange={v => up(s => { s.display.route.countries = v; })} />
+        <OnOff label="Anchor wording" hint="“Arriving from Dubai” instead of city names" checked={d.route.anchorWording} onChange={v => up(s => { s.display.route.anchorWording = v; })} />
+        <Choice label="Aircraft" value={d.aircraft} options={[['model', 'Full model'], ['code', 'Type code'], ['reg', 'Registration'], ['hidden', 'Off']]} onChange={v => up(s => { s.display.aircraft = v; })} />
+        <OnOff label="What it's doing" hint="“Final approach, runway 25L”, “Climbing”. Shown only when the evidence is clear." checked={d.status} onChange={v => up(s => { s.display.status = v; })} />
+      </>
+    ),
+    readouts: (
+      <>
+        <Field label="Technical readouts" hint="Up to four, in this order.">
+          <ol className="list numbered">
+            {d.metrics.slots.map((k, i) => (
+              <li key={k}>
+                <span>{METRIC_LABEL[k]}</span>
+                <span className="row tight">
+                  <button type="button" className="key quiet" disabled={i === 0} onClick={() => up(s => { const a = s.display.metrics.slots; [a[i - 1], a[i]] = [a[i], a[i - 1]]; })} aria-label={`Move ${METRIC_LABEL[k]} up`}>Up</button>
+                  <button type="button" className="key quiet" onClick={() => up(s => { s.display.metrics.slots.splice(i, 1); })}>Remove</button>
+                </span>
+              </li>
+            ))}
+          </ol>
+          {d.metrics.slots.length < 4 && (
+            <div className="choices">
+              {metricsAll.filter(k => !d.metrics.slots.includes(k)).map(k => <button key={k} type="button" onClick={() => up(s => { s.display.metrics.slots.push(k); })}>+ {METRIC_LABEL[k]}</button>)}
+            </div>
+          )}
+        </Field>
+        <OnOff label="Adapt to the flight" hint="Altitude and climb after takeoff; landing time and speed after touchdown" checked={d.metrics.adaptive} onChange={v => up(s => { s.display.metrics.adaptive = v; })} />
+        <Choice label="Speed" value={d.units.speed} options={[['kt', 'Knots'], ['kmh', 'km/h'], ['mph', 'mph']]} onChange={v => up(s => { s.display.units.speed = v; })} />
+        <Choice label="Altitude" value={d.units.altitude} options={[['ft', 'Feet'], ['m', 'Metres']]} onChange={v => up(s => { s.display.units.altitude = v; })} />
+        <Choice label="Climb rate" value={d.units.vspeed} options={[['fpm', 'ft/min'], ['ms', 'm/s']]} onChange={v => up(s => { s.display.units.vspeed = v; })} />
+        <Choice label="Distance" value={d.units.distance} options={[['km', 'km'], ['nm', 'Nautical miles'], ['mi', 'Miles']]} onChange={v => up(s => { s.display.units.distance = v; })} />
+        <Choice label="Direction" value={d.units.direction} options={[['cardinal', 'Compass · NE'], ['degrees', 'Degrees · 045°']]} onChange={v => up(s => { s.display.units.direction = v; })} />
+      </>
+    ),
+    time: (
+      <>
+        <OnOff label="Flight times" hint="Took off, landed and landing estimate (Journey layout)" checked={d.timing.show} onChange={v => up(s => { s.display.timing.show = v; })} />
+        <OnOff label="Progress bar" checked={d.timing.progress} onChange={v => up(s => { s.display.timing.progress = v; })} />
+        <Choice label="Clock" value={d.timing.clock} options={[['24', '24-hour'], ['12', '12-hour']]} onChange={v => up(s => { s.display.timing.clock = v; })} />
+        <Choice label="Time zone" value={d.timing.zone} options={[['device', 'This device'], ['airport', 'Airport local'], ['utc', 'UTC']]} onChange={v => up(s => { s.display.timing.zone = v; })} />
+      </>
+    ),
+    rotation: (
+      <>
+        <Choice label="Each aircraft stays" value={SEC.includes(d.rotation.seconds) ? d.rotation.seconds : -1}
+          options={[...SEC.map(n => [n, `${n} s`] as [number, string]), [-1, 'Custom']]} onChange={v => up(s => { s.display.rotation.seconds = v === -1 ? 45 : v; })} />
+        {!SEC.includes(d.rotation.seconds) && <Range label="Custom" value={d.rotation.seconds} min={2} max={120} step={1} onChange={v => up(s => { s.display.rotation.seconds = v; })} fmt={v => `${v} s`} />}
+        <Choice label="Change" value={d.rotation.transition} options={[['fade', 'Dot dissolve'], ['slide', 'Column wipe'], ['instant', 'Instant']]} onChange={v => up(s => { s.display.rotation.transition = v; })} />
+        <Range label="Aircraft per round" value={d.rotation.max} min={1} max={5} step={1} onChange={v => up(s => { s.display.rotation.max = v; })} fmt={v => String(v)} />
+        <Choice label="When more qualify" value={d.rotation.overflow} options={[['count', 'Count'], ['indicator', 'A small mark'], ['message', 'Short message'], ['none', 'Nothing']]} onChange={v => up(s => { s.display.rotation.overflow = v; })} />
+      </>
+    ),
+    panel: (
+      <>
+        <Choice label="Lettering colour" value={d.appearance.theme} options={[['amber', 'Amber'], ['white', 'Warm white'], ['green', 'Green'], ['red', 'Red'], ['colour', 'White + airline colour']]} onChange={v => up(s => { s.display.appearance.theme = v; })}
+          hint="Amber is the classic airport-board look. Logos keep their own colours unless you choose otherwise below." />
+        <Choice label="Logos" value={d.appearance.logoStyle} options={[['colour', 'Airline colours'], ['theme', 'Lettering colour']]} onChange={v => up(s => { s.display.appearance.logoStyle = v; })} />
+        <OnOff label="Pixel-art logos" hint="Crisp retro pixels; off draws them smooth" checked={d.appearance.pixelLogos} onChange={v => up(s => { s.display.appearance.pixelLogos = v; })} />
+        <Choice label="Viewing distance" value={d.viewing.distance} options={[['desk', 'Desk'], ['room', 'Room'], ['lounge', 'Across a lounge']]} onChange={v => up(s => { s.display.viewing.distance = v; })} />
+        <OnOff label="Reduce motion" hint="Changes happen instantly; no moving trace" checked={d.motion.reduced} onChange={v => up(s => { s.display.motion.reduced = v; })} />
+        <OnOff label="Lightweight mode" hint="For older tablets" checked={d.motion.lightweight} onChange={v => up(s => { s.display.motion.lightweight = v; })} />
+      </>
+    ),
+    care: (
+      <>
+        <Range label="Brightness" value={d.screen.brightness} min={0.2} max={1} step={0.05} onChange={v => up(s => { s.display.screen.brightness = v; })} fmt={v => `${Math.round(v * 100)}%`} />
+        <OnOff label="Dim at night" checked={d.screen.nightDim.on} onChange={v => up(s => { s.display.screen.nightDim.on = v; })} />
+        {d.screen.nightDim.on && (
+          <>
+            <Field label="Night hours"><TimeRange from={d.screen.nightDim.from} to={d.screen.nightDim.to} onChange={(f, to) => up(s => { s.display.screen.nightDim.from = f; s.display.screen.nightDim.to = to; })} /></Field>
+            <Range label="Night brightness" value={d.screen.nightDim.level} min={0.2} max={0.9} step={0.05} onChange={v => up(s => { s.display.screen.nightDim.level = v; })} fmt={v => `${Math.round(v * 100)}%`} />
+          </>
+        )}
+        <OnOff label="Sleep on a schedule" hint="The panel goes dark; a tap wakes it for two minutes" checked={d.screen.sleep.on} onChange={v => up(s => { s.display.screen.sleep.on = v; })} />
+        {d.screen.sleep.on && <Field label="Sleep hours"><TimeRange from={d.screen.sleep.from} to={d.screen.sleep.to} onChange={(f, to) => up(s => { s.display.screen.sleep.from = f; s.display.screen.sleep.to = to; })} /></Field>}
+        <OnOff label="Pixel shift" hint="Everything moves a few pixels every three minutes, protecting OLED screens from burn-in" checked={d.screen.pixelShift} onChange={v => up(s => { s.display.screen.pixelShift = v; })} />
+        <OnOff label="Keep the screen awake" hint={'wakeLock' in navigator ? undefined : 'Not supported by this browser'} checked={d.screen.keepAwake} onChange={v => up(s => { s.display.screen.keepAwake = v; })} />
+      </>
+    ),
+    clock: (
+      <>
+        <Choice label="Show" value={d.idle.content} options={[['clock', 'Clock'], ['weather', 'Clock & weather'], ['arrivals', 'Arrivals'], ['departures', 'Departures'], ['combined', 'All of it']]} onChange={v => up(s => { s.display.idle.content = v; })}
+          hint="Shown when no aircraft are in the circle, and when live data is unavailable." />
+        <Choice label="Flights listed" value={d.idle.count} options={[[2, 'Two'], [3, 'Three']]} onChange={v => up(s => { s.display.idle.count = v; })} />
+        <OnOff label="Date" checked={d.idle.date} onChange={v => up(s => { s.display.idle.date = v; })} />
+        <OnOff label="Alternate arrivals and departures" checked={d.idle.alternate} onChange={v => up(s => { s.display.idle.alternate = v; })} />
+      </>
+    ),
+    radio: <RadioSection d={d} up={up} />,
+    presets: (
+      <>
+        <Field label="Save these settings" hint="Saved on this device. Loading a preset previews it until you apply.">
+          <div className="row">
+            <input type="text" value={presetName} maxLength={40} placeholder="Name" onChange={e => setPresetName(e.target.value)} aria-label="Preset name" spellCheck={false} />
+            <button type="button" className="key" disabled={!presetName.trim()} onClick={() => { void savePresets([...presets.filter(p => p.name !== presetName.trim()), { name: presetName.trim(), settings: draft, savedAt: Date.now() }]); setPresetName(''); }}>Save</button>
+          </div>
+        </Field>
+        {presets.length > 0 && (
+          <ul className="list">
+            {presets.map(p => (
+              <li key={p.name}><span>{p.name}</span>
+                <span className="row tight"><button type="button" className="key quiet" onClick={() => set({ draft: structuredClone(p.settings) })}>Load</button>
+                  <button type="button" className="key quiet" onClick={() => void savePresets(presets.filter(x => x.name !== p.name))}>Delete</button></span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Field label="Defaults"><button type="button" className="key quiet" onClick={() => set({ draft: structuredClone({ ...DEFAULT_SETTINGS, tracking: draft.tracking }) })}>Reset display settings</button></Field>
+      </>
+    ),
+  };
 
   return (
-    <div className="sheet-wrap" role="dialog" aria-modal="true" aria-label="Settings">
-      <div className="sheet">
-        <header className="sheet-head">
+    <div className="menu-wrap" role="dialog" aria-modal="true" aria-label="Settings">
+      <div className="menu">
+        <header className="menu-head">
           <h2>Settings</h2>
-          <p className="preview-note">{dirty ? 'Previewing changes behind this panel' : 'No changes'}</p>
+          <span className="menu-state">{dirty ? 'Previewing on the left' : 'No changes'}</span>
         </header>
-        <nav className="sheet-nav" aria-label="Settings sections">
-          {NAV.map(([id, l]) => <a key={id} href={`#s-${id}`} onClick={e => { e.preventDefault(); document.getElementById(`s-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>{l}</a>)}
+        <nav className="menu-nav" aria-label="Sections">
+          {SECTIONS.map(([id, label]) => (
+            <button key={id} type="button" className={tab === id ? 'on' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>{label}</button>
+          ))}
         </nav>
-        <div className="sheet-body">
-          <Section id="where" title="Location">
-            <Seg label="Watch" value={t.mode} options={[['nearby', 'Nearby'], ['airport', 'Airport']]} onChange={v => up(s => {
-              s.tracking.mode = v;
-              if (v === 'nearby' && s.tracking.viewer) s.tracking.centre = { ...s.tracking.viewer };
-              if (v === 'airport' && s.tracking.airport?.lat != null) s.tracking.centre = { lat: s.tracking.airport.lat, lon: s.tracking.airport.lon!, label: s.tracking.airport.name ?? 'Airport', source: 'airport' };
-            })} />
-            {t.mode === 'airport' && (
-              <div className="field">
-                <p className="cur">{t.airport ? <>Centred on <b>{t.airport.name}</b> {t.airport.iata && `(${t.airport.iata})`}</> : 'Choose an airport'}</p>
-                <AirportSearch placeholder="Airport name, IATA or ICAO" onPick={a => up(s => {
-                  s.tracking.airport = a;
-                  if (a.lat != null && a.lon != null) s.tracking.centre = { lat: a.lat, lon: a.lon, label: a.name ?? a.iata ?? 'Airport', source: 'airport' };
-                })} />
-              </div>
-            )}
-            <MapPicker lat={t.centre.lat} lon={t.centre.lon} radiusKm={t.radiusKm} viewer={t.viewer}
-              onPick={(lat, lon) => up(s => {
-                s.tracking.centre = { lat: +lat.toFixed(5), lon: +lon.toFixed(5), label: 'Map pin', source: 'pin' };
-                if (s.tracking.mode === 'nearby') s.tracking.viewer = { ...s.tracking.centre, label: 'You' };
-                if (s.tracking.mode === 'airport') s.tracking.airport = null;
-              })} />
-            <p className="hint">{t.mode === 'nearby' ? 'Tap the map or drag the pin to where you are.' : 'The circle is centred on the airport; tap the map to move it instead.'} {t.centre.lat.toFixed(4)}, {t.centre.lon.toFixed(4)}</p>
-            <div className="row">
-              <button type="button" className="btn" onClick={useDevice}>Use this device's location</button>
-              {geoMsg && <span className="hint">{geoMsg}</span>}
-            </div>
-            <Range label="Radius" value={t.radiusKm} min={1} max={80} step={1} onChange={v => up(s => { s.tracking.radiusKm = v; })} fmt={v => `${v} km`} />
-            <Toggle label="Early warning" hint="Also show aircraft about to cross into the circle, up to two minutes ahead" checked={t.earlyWarning} onChange={v => up(s => { s.tracking.earlyWarning = v; })} />
-            <Toggle label="Measure distances from where I am" hint={t.viewer ? `Your location: ${t.viewer.label}` : 'Off: distances are measured from the centre of the circle'} checked={!!t.viewer}
-              onChange={v => up(s => { s.tracking.viewer = v ? { ...s.tracking.centre, label: 'You' } : null; })} />
-
-            <h4>Anchor airport</h4>
-            <p className="cur">{t.anchor ? <>Routes to and from <b>{t.anchor.city ?? t.anchor.name}</b> read as “Arriving from…” or “Departing to…”</> : 'No anchor airport'}</p>
-            <div className="row">
-              <AirportSearch placeholder="Set anchor airport" onPick={a => up(s => { s.tracking.anchor = a; })} />
-              {t.anchor && <button type="button" className="btn quiet" onClick={() => up(s => { s.tracking.anchor = null; })}>Clear</button>}
-            </div>
-
-            <h4>Follow a flight</h4>
-            <p className="hint">A followed flight comes first, even outside the circle. Up to five.</p>
-            <FollowSearch disabled={t.pins.length >= 5} onAdd={p => up(s => { if (!s.tracking.pins.some(x => x.kind === p.kind && x.query === p.query)) s.tracking.pins.push(p); })} />
-            {t.pins.length > 0 && (
-              <ul className="pins">
-                {t.pins.map(p => (
-                  <li key={p.kind + p.query}><span>{p.label}</span><button type="button" className="btn quiet" onClick={() => up(s => { s.tracking.pins = s.tracking.pins.filter(x => !(x.kind === p.kind && x.query === p.query)); })}>Remove</button></li>
-                ))}
-              </ul>
-            )}
-            <Seg label="After a followed flight lands" value={t.afterLanding.mode} options={[['return', 'Return to local traffic'], ['keep', 'Keep it pinned']]} onChange={v => up(s => { s.tracking.afterLanding.mode = v; })} />
-            {t.afterLanding.mode === 'return' && <Range label="Return after" value={t.afterLanding.delayMin} min={0} max={60} step={5} onChange={v => up(s => { s.tracking.afterLanding.delayMin = v; })} fmt={v => (v ? `${v} min` : 'Right away')} />}
-            <Seg label="Show first" value={t.preference} options={[['priority', 'Overhead & approaching'], ['nearest', 'Nearest'], ['airport-activity', 'Takeoffs & landings']]} onChange={v => up(s => { s.tracking.preference = v; })} />
-          </Section>
-
-          <Section id="layout" title="Layout">
-            <Seg label="Layout" value={d.layout} options={[['classic', 'Classic'], ['technical', 'Technical'], ['journey', 'Journey'], ['retro', 'Retro LED'], ['strips', 'Flight strips']]} onChange={v => up(s => { s.display.layout = v; })}
-              hint={{ classic: 'Logo, route and aircraft. Nothing else.', technical: 'Classic plus live altitude, speed and other readouts.', journey: 'Progress, takeoff time, arrival estimate and time remaining.', retro: 'Classic, set in dot-matrix lettering.', strips: 'The featured flight with the next aircraft in a tray on the right.' }[d.layout]} />
-            <Seg label="Orientation" value={d.viewing.orientation} options={[['auto', 'Follow the screen'], ['landscape', 'Landscape'], ['portrait', 'Portrait']]} onChange={v => up(s => { s.display.viewing.orientation = v; })} />
-          </Section>
-
-          <Section id="content" title="Content">
-            <Seg label="Title" value={d.title} options={[['airline', 'Airline name'], ['flight', 'Flight number'], ['callsign', 'Callsign'], ['reg', 'Registration']]} onChange={v => up(s => { s.display.title = v; })} />
-            <Seg label="Flight identifier" value={d.flightId} options={[['iata', 'IATA flight number (FZ336)'], ['icao', 'ICAO callsign (FDB336)']]} onChange={v => up(s => { s.display.flightId = v; })} />
-            <Seg label="Logo" value={d.logo} options={[['large', 'Large'], ['medium', 'Medium'], ['small', 'Small'], ['hidden', 'Hidden']]} onChange={v => up(s => { s.display.logo = v; })} />
-            <Seg label="Airport codes" value={d.route.codes} options={[['iata', 'IATA (KHI)'], ['icao', 'ICAO (OPKC)']]} onChange={v => up(s => { s.display.route.codes = v; })} />
-            <Toggle label="City names" checked={d.route.cities} onChange={v => up(s => { s.display.route.cities = v; })} />
-            <Toggle label="Full airport names" hint="Replaces city names" checked={d.route.airportNames} onChange={v => up(s => { s.display.route.airportNames = v; })} />
-            <Toggle label="Countries" checked={d.route.countries} onChange={v => up(s => { s.display.route.countries = v; })} />
-            <Toggle label="Country flags" checked={d.route.flags} onChange={v => up(s => { s.display.route.flags = v; })} />
-            <Toggle label="Anchor airport wording" hint="“Arriving from Dubai” instead of city names" checked={d.route.anchorWording} onChange={v => up(s => { s.display.route.anchorWording = v; })} />
-            <Seg label="Aircraft" value={d.aircraft} options={[['model', 'Full model'], ['code', 'Type code'], ['reg', 'Registration'], ['hidden', 'Hidden']]} onChange={v => up(s => { s.display.aircraft = v; })} />
-            <Toggle label="Flight activity" hint="“Final approach, runway 07R”, “Climbing”. Hidden when the evidence is thin." checked={d.status} onChange={v => up(s => { s.display.status = v; })} />
-            <Toggle label="Aircraft photo" hint="From JetPhotos, with the photographer's credit" checked={d.photo} onChange={v => up(s => { s.display.photo = v; })} />
-          </Section>
-
-          <Section id="metrics" title="Metrics">
-            <p className="hint">Shown in the Technical layout. Up to four, in this order.</p>
-            <ol className="slots">
-              {d.metrics.slots.map((k, i) => (
-                <li key={k}>
-                  <span>{METRIC_LABEL[k]}</span>
-                  <span className="slot-btns">
-                    <button type="button" className="btn quiet" disabled={i === 0} onClick={() => up(s => { const a = s.display.metrics.slots; [a[i - 1], a[i]] = [a[i], a[i - 1]]; })} aria-label={`Move ${METRIC_LABEL[k]} up`}>Up</button>
-                    <button type="button" className="btn quiet" onClick={() => up(s => { s.display.metrics.slots.splice(i, 1); })}>Remove</button>
-                  </span>
-                </li>
-              ))}
-            </ol>
-            {d.metrics.slots.length < 4 && (
-              <div className="seg-row wrap">
-                {metricsAll.filter(k => !d.metrics.slots.includes(k)).map(k => <button key={k} type="button" onClick={() => up(s => { s.display.metrics.slots.push(k); })}>Add {METRIC_LABEL[k].toLowerCase()}</button>)}
-              </div>
-            )}
-            <Toggle label="Adapt to what the flight is doing" hint="Altitude and climb after takeoff; landing time and ground speed after touchdown" checked={d.metrics.adaptive} onChange={v => up(s => { s.display.metrics.adaptive = v; })} />
-          </Section>
-
-          <Section id="units" title="Units & time">
-            <Seg label="Ground speed" value={d.units.speed} options={[['kt', 'Knots'], ['kmh', 'km/h'], ['mph', 'mph']]} onChange={v => up(s => { s.display.units.speed = v; })} />
-            <Seg label="Altitude" value={d.units.altitude} options={[['ft', 'Feet'], ['m', 'Metres']]} onChange={v => up(s => { s.display.units.altitude = v; })} />
-            <Seg label="Vertical speed" value={d.units.vspeed} options={[['fpm', 'ft/min'], ['ms', 'm/s']]} onChange={v => up(s => { s.display.units.vspeed = v; })} />
-            <Seg label="Distance" value={d.units.distance} options={[['km', 'Kilometres'], ['nm', 'Nautical miles'], ['mi', 'Miles']]} onChange={v => up(s => { s.display.units.distance = v; })} />
-            <Seg label="Direction" value={d.units.direction} options={[['cardinal', 'Compass (NE)'], ['degrees', 'Degrees (045°)']]} onChange={v => up(s => { s.display.units.direction = v; })} />
-            <Toggle label="Flight times" hint="Took off, landed, estimated landing, delay" checked={d.timing.show} onChange={v => up(s => { s.display.timing.show = v; })} />
-            <Toggle label="Progress bar" checked={d.timing.progress} onChange={v => up(s => { s.display.timing.progress = v; })} />
-            <Seg label="Clock" value={d.timing.clock} options={[['24', '24-hour'], ['12', '12-hour']]} onChange={v => up(s => { s.display.timing.clock = v; })} />
-            <Seg label="Time zone" value={d.timing.zone} options={[['device', 'This device'], ['airport', 'Airport local'], ['utc', 'UTC']]} onChange={v => up(s => { s.display.timing.zone = v; })} />
-          </Section>
-
-          <Section id="rotation" title="Rotation">
-            <Seg label="Each aircraft stays for" value={[2, 3, 5, 8, 10, 15, 20, 30].includes(d.rotation.seconds) ? d.rotation.seconds : -1}
-              options={[[2, '2 s'], [3, '3 s'], [5, '5 s'], [8, '8 s'], [10, '10 s'], [15, '15 s'], [20, '20 s'], [30, '30 s'], [-1, 'Custom']]}
-              onChange={v => up(s => { s.display.rotation.seconds = v === -1 ? 45 : v; })} />
-            {![2, 3, 5, 8, 10, 15, 20, 30].includes(d.rotation.seconds) && <Range label="Custom" value={d.rotation.seconds} min={2} max={120} step={1} onChange={v => up(s => { s.display.rotation.seconds = v; })} fmt={v => `${v} s`} />}
-            <Seg label="Change" value={d.rotation.transition} options={[['fade', 'Fade'], ['slide', 'Slide'], ['instant', 'Instant']]} onChange={v => up(s => { s.display.rotation.transition = v; })} />
-            <Range label="Aircraft per round" value={d.rotation.max} min={1} max={5} step={1} onChange={v => up(s => { s.display.rotation.max = v; })} fmt={v => String(v)} />
-            <Seg label="When more aircraft qualify" value={d.rotation.overflow} options={[['count', 'Count'], ['indicator', 'Subtle mark'], ['message', 'Short message'], ['none', 'Nothing']]} onChange={v => up(s => { s.display.rotation.overflow = v; })} />
-          </Section>
-
-          <Section id="look" title="Appearance">
-            <Seg label="Theme" value={d.appearance.theme} options={[['classic', 'Classic black'], ['airline', 'Airline colours'], ['midnight', 'Midnight'], ['amber', 'Amber'], ['custom', 'Custom']]} onChange={v => up(s => { s.display.appearance.theme = v; })} />
-            {d.appearance.theme === 'custom' && <label className="field color"><span>Accent</span><input type="color" value={d.appearance.custom} onChange={e => up(s => { s.display.appearance.custom = e.target.value; })} /></label>}
-            <Seg label="Typeface" value={d.appearance.font} options={[['hyperlegible', 'Atkinson Hyperlegible'], ['mono', 'Hyperlegible Mono']]} onChange={v => up(s => { s.display.appearance.font = v; })} />
-            <Range label="Weight" value={d.appearance.weight} min={400} max={800} step={20} onChange={v => up(s => { s.display.appearance.weight = v; })} fmt={v => String(v)} />
-            <Range label="Size" value={d.appearance.scale} min={0.7} max={1.3} step={0.05} onChange={v => up(s => { s.display.appearance.scale = v; })} fmt={v => `${Math.round(v * 100)}%`} />
-            <Range label="Letter spacing" value={d.appearance.spacing} min={-0.03} max={0.08} step={0.01} onChange={v => up(s => { s.display.appearance.spacing = +v.toFixed(2); })} fmt={v => (v === 0 ? 'Normal' : `${v > 0 ? '+' : ''}${v.toFixed(2)} em`)} />
-            <Seg label="Density" value={d.appearance.density} options={[['minimal', 'Minimal'], ['standard', 'Standard'], ['detailed', 'Detailed']]} onChange={v => up(s => { s.display.appearance.density = v; })} />
-            <Seg label="Viewing distance" value={d.viewing.distance} options={[['desk', 'Desk'], ['room', 'Room'], ['lounge', 'Lounge']]} onChange={v => up(s => { s.display.viewing.distance = v; })} />
-            <Toggle label="Reduce motion" hint="Changes happen instantly" checked={d.motion.reduced} onChange={v => up(s => { s.display.motion.reduced = v; })} />
-            <Toggle label="Lightweight mode" hint="For older tablets: no photos, simpler rendering" checked={d.motion.lightweight} onChange={v => up(s => { s.display.motion.lightweight = v; })} />
-          </Section>
-
-          <Section id="screen" title="Screen care">
-            <Range label="Brightness" value={d.screen.brightness} min={0.2} max={1} step={0.05} onChange={v => up(s => { s.display.screen.brightness = v; })} fmt={v => `${Math.round(v * 100)}%`} />
-            <Toggle label="Dim at night" checked={d.screen.nightDim.on} onChange={v => up(s => { s.display.screen.nightDim.on = v; })} />
-            {d.screen.nightDim.on && <>
-              <TimeRange from={d.screen.nightDim.from} to={d.screen.nightDim.to} onChange={(f, to) => up(s => { s.display.screen.nightDim.from = f; s.display.screen.nightDim.to = to; })} />
-              <Range label="Night brightness" value={d.screen.nightDim.level} min={0.2} max={0.9} step={0.05} onChange={v => up(s => { s.display.screen.nightDim.level = v; })} fmt={v => `${Math.round(v * 100)}%`} />
-            </>}
-            <Toggle label="Sleep on a schedule" hint="The screen goes dark; a tap wakes it for two minutes" checked={d.screen.sleep.on} onChange={v => up(s => { s.display.screen.sleep.on = v; })} />
-            {d.screen.sleep.on && <TimeRange from={d.screen.sleep.from} to={d.screen.sleep.to} onChange={(f, to) => up(s => { s.display.screen.sleep.from = f; s.display.screen.sleep.to = to; })} />}
-            <Toggle label="Pixel shifting" hint="Moves everything a few pixels every three minutes" checked={d.screen.pixelShift} onChange={v => up(s => { s.display.screen.pixelShift = v; })} />
-            <Toggle label="Keep the screen awake" hint={'wakeLock' in navigator ? undefined : 'Not supported by this browser'} checked={d.screen.keepAwake} onChange={v => up(s => { s.display.screen.keepAwake = v; })} />
-          </Section>
-
-          <Section id="idle" title="Quiet screen">
-            <p className="hint">Shown when no aircraft are in the circle, and when live data is unavailable.</p>
-            <Seg label="Show" value={d.idle.content} options={[['clock', 'Clock'], ['weather', 'Clock & weather'], ['arrivals', 'Arrivals'], ['departures', 'Departures'], ['combined', 'All of these']]} onChange={v => up(s => { s.display.idle.content = v; })} />
-            <Seg label="Flights listed" value={d.idle.count} options={[[2, 'Two'], [3, 'Three']]} onChange={v => up(s => { s.display.idle.count = v; })} />
-            <Toggle label="Date" checked={d.idle.date} onChange={v => up(s => { s.display.idle.date = v; })} />
-            <Toggle label="Alternate arrivals and departures" checked={d.idle.alternate} onChange={v => up(s => { s.display.idle.alternate = v; })} />
-          </Section>
-
-          <Section id="radio" title="Karachi ATC radio">
-            <RadioSettings d={d} up={up} />
-          </Section>
-
-          <Section id="presets" title="Presets">
-            <p className="hint">Saved on this device. Loading a preset previews it until you apply.</p>
-            <div className="row">
-              <input type="text" value={presetName} maxLength={40} placeholder="Preset name" onChange={e => setPresetName(e.target.value)} aria-label="Preset name" />
-              <button type="button" className="btn" disabled={!presetName.trim()} onClick={() => { void savePresets([...presets.filter(p => p.name !== presetName.trim()), { name: presetName.trim(), settings: draft, savedAt: Date.now() }]); setPresetName(''); }}>Save current</button>
-            </div>
-            {presets.length > 0 && (
-              <ul className="pins">
-                {presets.map(p => (
-                  <li key={p.name}><span>{p.name}</span>
-                    <span><button type="button" className="btn quiet" onClick={() => set({ draft: structuredClone(p.settings) })}>Load</button>
-                      <button type="button" className="btn quiet" onClick={() => void savePresets(presets.filter(x => x.name !== p.name))}>Delete</button></span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <button type="button" className="btn quiet" onClick={() => set({ draft: structuredClone({ ...DEFAULT_SETTINGS, tracking: draft.tracking }) })}>Reset display settings to defaults</button>
-          </Section>
+        <div className="menu-body" key={tab}>
+          <h3>{SECTIONS.find(s => s[0] === tab)![1]}</h3>
+          {body[tab]}
         </div>
-        <footer className="sheet-foot">
-          <button type="button" className="btn quiet" onClick={close}>Cancel</button>
-          <button type="button" className="btn primary" onClick={commit} disabled={!dirty}>Apply</button>
+        <footer className="menu-foot">
+          <button type="button" className="key quiet" onClick={close}>Cancel</button>
+          <button type="button" className="key primary" onClick={commit} disabled={!dirty}>Apply</button>
         </footer>
       </div>
     </div>

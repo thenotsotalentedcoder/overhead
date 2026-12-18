@@ -38,7 +38,7 @@ function Transition({ id, mode, children }: { id: string; mode: string; children
 function OverflowNote({ mode, total, roundSize, position }: { mode: string; total: number; roundSize: number; position: number }) {
   if (mode === 'none') return null;
   if (mode === 'indicator') return <div className="overflow-ind" aria-label={`${total} aircraft in range`} />;
-  if (mode === 'count') return <div className="overflow-count">{position} of {roundSize} · {total} in range</div>;
+  if (mode === 'count') return <span className="overflow-count">{position} of {roundSize} · {total} in range</span>;
   return null;
 }
 
@@ -69,10 +69,10 @@ export function Stage({ s, unitPx }: { s: Settings; unitPx: number }) {
   useEffect(() => { (window as any).__next = rot.next; }, [rot.next]);
 
   if (!rot.current) {
-    return <IdleScreen s={s} info={idle} notice={dataNotice(snap, conn, busy)} />;
+    return <IdleScreen s={s} info={idle} notice={dataNotice(snap, conn, busy)} unitPx={unitPx} />;
   }
 
-  const tray = d.layout === 'strips' && rot.upcoming.length > 0;
+  const tray = d.layout === 'board' && rot.upcoming.length > 0;
   return (
     <div className={`stage ${tray ? 'with-tray' : ''}`}>
       <div className="featured">
@@ -91,6 +91,7 @@ export function Stage({ s, unitPx }: { s: Settings; unitPx: number }) {
       </div>
       {tray && (
         <aside className="tray" aria-label="Next aircraft">
+          <div className="tray-head"><span>Next</span><span>{rot.upcoming.length > 4 ? `+${rot.upcoming.length - 4} more` : ''}</span></div>
           <ol>
             <AnimatePresence initial={false}>
               {rot.upcoming.slice(0, 4).map(f => (
@@ -109,10 +110,11 @@ export function Stage({ s, unitPx }: { s: Settings; unitPx: number }) {
           </ol>
         </aside>
       )}
-      {rot.overflow && <OverflowNote mode={d.rotation.overflow} total={rot.total} roundSize={rot.roundSize} position={rot.position} />}
-      {!rot.overflow && d.rotation.overflow === 'count' && rot.total > 1 && <div className="overflow-count">{rot.position} of {rot.total}</div>}
-      {delayed && <div className="data-delay">Data delayed · {lag} s</div>}
-      {paused && <div className="paused-note">Rotation paused</div>}
+      <footer className="stage-foot">
+        <span className="data-delay">{delayed ? `Data delayed · ${lag} s` : paused ? 'Rotation paused' : ''}</span>
+        {rot.overflow ? <OverflowNote mode={d.rotation.overflow} total={rot.total} roundSize={rot.roundSize} position={rot.position} />
+          : d.rotation.overflow === 'count' && rot.total > 1 ? <span className="overflow-count">{rot.position} of {rot.total}</span> : null}
+      </footer>
     </div>
   );
 }

@@ -168,7 +168,7 @@ export type TrackingSettings = {
 export type MetricKey = 'altitude' | 'speed' | 'vspeed' | 'track' | 'distance' | 'direction' | 'eta' | 'remaining' | 'elevation';
 
 export type DisplaySettings = {
-  layout: 'classic' | 'technical' | 'journey' | 'retro' | 'strips';
+  layout: 'classic' | 'technical' | 'journey' | 'board';
   title: 'airline' | 'flight' | 'callsign' | 'reg';
   flightId: 'iata' | 'icao';
   logo: 'large' | 'medium' | 'small' | 'hidden';
@@ -178,7 +178,12 @@ export type DisplaySettings = {
   units: { speed: 'kt' | 'kmh' | 'mph'; altitude: 'ft' | 'm'; vspeed: 'fpm' | 'ms'; distance: 'km' | 'nm' | 'mi'; direction: 'cardinal' | 'degrees' };
   timing: { show: boolean; progress: boolean; clock: '24' | '12'; zone: 'device' | 'airport' | 'utc' };
   rotation: { seconds: number; transition: 'fade' | 'slide' | 'instant'; overflow: 'count' | 'indicator' | 'message' | 'none'; max: number };
-  appearance: { theme: 'classic' | 'airline' | 'midnight' | 'amber' | 'custom'; custom: string; font: 'hyperlegible' | 'mono'; weight: number; scale: number; spacing: number; density: 'minimal' | 'standard' | 'detailed' };
+  appearance: {
+    theme: 'amber' | 'white' | 'green' | 'red' | 'colour'; // lettering colour; 'colour' = warm white with airline colour accents
+    logoStyle: 'colour' | 'theme'; // logos in their own colours, or drawn in the display colour
+    pixelLogos: boolean; // logos as crisp pixel art (retro) or smooth
+    density: 'minimal' | 'standard' | 'detailed'; // how much information
+  };
   viewing: { distance: 'desk' | 'room' | 'lounge'; orientation: 'auto' | 'landscape' | 'portrait' };
   screen: {
     brightness: number; // 0.2..1
@@ -190,7 +195,6 @@ export type DisplaySettings = {
   idle: { content: 'clock' | 'weather' | 'arrivals' | 'departures' | 'combined'; count: 2 | 3; date: boolean; alternate: boolean };
   motion: { reduced: boolean; lightweight: boolean };
   status: boolean; // show flight phase line
-  photo: boolean; // show aircraft photo where the layout allows
   audio: {
     on: boolean;
     volume: number; // 0..1

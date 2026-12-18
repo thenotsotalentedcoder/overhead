@@ -27,7 +27,10 @@ async function lookupOperator(icao: string) {
     ops[icao] = {
       name: hit?.name ?? null,
       iata: hit?.detail?.iata ?? null,
-      logo: typeof hit?.detail?.logo === 'string' ? hit.detail.logo : null,
+      // FR24 sometimes stores the logo as "s3:<id>.png" instead of a URL; both point at the same logotype file.
+      logo: typeof hit?.detail?.logo === 'string'
+        ? hit.detail.logo.startsWith('s3:') ? `https://cdn.flightradar24.com/assets/airlines/logotypes/${hit.detail.logo.slice(3)}` : hit.detail.logo
+        : null,
       checked: Date.now(),
     };
     save();
@@ -44,13 +47,16 @@ export function resolveAirline(icao: string | null, name: string | null, iata: s
   let logo: LogoRef | null = null;
   if (ss && (ss.logo || ss.icon)) {
     const base = `/static/airlines/${ss.slug}`;
-    const word = ss.logoDark ? `${base}/logo-dark.svg` : ss.logo ? `${base}/logo.svg` : null;
-    const icon = ss.iconDark ? `${base}/icon-dark.svg` : ss.icon ? `${base}/icon.svg` : null;
+    // The full-colour logo (the display lifts very dark parts so they read on black); the dark-background
+    // variant only when there is no colour one.
+    const word = ss.logo ? `${base}/logo.svg` : ss.logoDark ? `${base}/logo-dark.svg` : null;
+    const icon = ss.icon ? `${base}/icon.svg` : ss.iconDark ? `${base}/icon-dark.svg` : null;
     logo = { kind: 'vector', url: (word ?? icon)!, shape: word ? 'wordmark' : 'icon', iconUrl: icon };
   } else if (icao) {
     const op = ops[icao];
     if (!op || Date.now() - op.checked > 30 * 86400e3) void lookupOperator(icao);
-    if (op?.logo) logo = { kind: 'raster', url: `/api/img?u=${encodeURIComponent(op.logo)}`, shape: 'wordmark', iconUrl: null };
+    const src = op?.logo?.startsWith('s3:') ? `https://cdn.flightradar24.com/assets/airlines/logotypes/${op.logo.slice(3)}` : op?.logo;
+    if (src) logo = { kind: 'raster', url: `/api/img?u=${encodeURIComponent(src)}`, shape: 'wordmark', iconUrl: null };
   }
   return {
     icao,

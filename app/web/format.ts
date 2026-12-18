@@ -65,17 +65,48 @@ export function anchorPhrase(f: Flight, s: Settings): string | null {
 
 // ---------- status ----------
 
-export function statusLine(f: Flight, d: D): string | null {
-  const g = f.geom;
-  const mins = (sec: number) => { const m = Math.max(1, Math.round(sec / 60)); return m === 1 ? 'about a minute' : `about ${m} minutes`; };
+export type Trend = 'up' | 'down' | 'level' | 'ground';
+export type StatusInfo = { text: string; trend: Trend | null };
+
+/** Which way the aircraft is going vertically, from its phase or its climb rate. */
+export function trendOf(f: Flight): Trend | null {
+  const c = f.phase?.code;
+  if (f.pos.onGround || c === 'parked' || c === 'on-ground' || c === 'taxi-out' || c === 'taxi-in' || c === 'just-landed') return 'ground';
+  if (c === 'taking-off' || c === 'climbing') return 'up';
+  if (c === 'descending' || c === 'approach' || c === 'final' || c === 'landing') return 'down';
+  if (c === 'cruising') return 'level';
+  if (f.pos.vs != null) return f.pos.vs > 300 ? 'up' : f.pos.vs < -300 ? 'down' : 'level';
+  return null;
+}
+
+/**
+ * What the aircraft is doing, worded for how the display is set up:
+ * - your own location set ("Distances from where I am"): "Overhead now", "Passing near you…"
+ * - watching an airport: relative to the airport ("Over KHI", "Approaching KHI…")
+ * - a map pin without your location: relative to the area, never "you".
+ */
+export function statusInfo(f: Flight, s: Settings): StatusInfo | null {
+  const d = s.display, t = s.tracking, g = f.geom;
+  const trend = trendOf(f);
+  const mins = (sec: number) => { const m = Math.max(1, Math.round(sec / 60)); return m === 1 ? 'about a minute' : `about ${m} min`; };
+  const personal = !!t.viewer && t.mode === 'nearby';
+  const place = t.mode === 'airport' && t.airport ? (t.airport.iata ?? t.airport.icao ?? t.airport.name ?? 'the airport') : null;
   if (!f.pos.onGround && f.rankReason === 'overhead') {
     const a = fmtAlt(f.pos.alt, d);
-    return `Overhead now · ${num(a.v)} ${a.u} · look ${cardinalWord(g.bearing)}`;
+    const alt = `${num(a.v)} ${a.u}`;
+    return { trend, text: personal ? `Overhead now · ${alt} · look ${cardinalWord(g.bearing)}` : place ? `Over ${place} · ${alt}` : `Over the pin · ${alt}` };
   }
-  if (!f.pos.onGround && f.rankReason === 'incoming' && g.closestInSec != null) return `Heading your way · closest in ${mins(g.closestInSec)} · from the ${cardinalWord(g.bearing)}`;
-  if (!f.pos.onGround && f.rankReason === 'approaching you' && g.closestInSec != null) return `Passing near you in ${mins(g.closestInSec)} · ${cardinalWord(g.bearing)}`;
-  return f.phase?.label ?? null;
+  if (!f.pos.onGround && (f.rankReason === 'incoming' || f.rankReason === 'approaching you') && g.closestInSec != null) {
+    if (personal) return { trend, text: f.rankReason === 'incoming' ? `Coming in from the ${cardinalWord(g.bearing)} · nearest in ${mins(g.closestInSec)}` : `Passing near you in ${mins(g.closestInSec)} · look ${cardinalWord(g.bearing)}` };
+    // Not personal: fall back to what the aircraft is doing, if known; otherwise say where it is relative to the area.
+    if (f.phase) return { trend, text: f.phase.label };
+    return { trend, text: place ? `Approaching ${place} · ${mins(g.closestInSec)}` : `Entering the area · ${mins(g.closestInSec)}` };
+  }
+  return f.phase ? { trend, text: f.phase.label } : null;
 }
+
+/** Plain text (screen readers, strips). */
+export const statusLine = (f: Flight, s: Settings) => statusInfo(f, s)?.text ?? null;
 
 // ---------- units ----------
 

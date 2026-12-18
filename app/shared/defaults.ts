@@ -24,7 +24,7 @@ export const DEFAULT_SETTINGS: Settings = {
     preference: 'priority',
   },
   display: {
-    layout: 'retro',
+    layout: 'classic',
     title: 'airline',
     flightId: 'iata',
     logo: 'large',
@@ -34,7 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
     units: { speed: 'kt', altitude: 'ft', vspeed: 'fpm', distance: 'km', direction: 'cardinal' },
     timing: { show: true, progress: true, clock: '24', zone: 'device' },
     rotation: { seconds: 8, transition: 'fade', overflow: 'count', max: 5 },
-    appearance: { theme: 'classic', custom: '#7FB3FF', font: 'hyperlegible', weight: 600, scale: 1, spacing: 0, density: 'standard' },
+    appearance: { theme: 'amber', logoStyle: 'colour', pixelLogos: true, density: 'standard' },
     viewing: { distance: 'desk', orientation: 'auto' },
     screen: {
       brightness: 1,
@@ -46,13 +46,23 @@ export const DEFAULT_SETTINGS: Settings = {
     idle: { content: 'combined', count: 3, date: true, alternate: true },
     motion: { reduced: false, lightweight: false },
     status: true,
-    photo: false,
     audio: { on: false, volume: 0.5, keepOnIdle: true, sleepMin: 0, indicator: true, nightQuieter: true },
   },
 };
 
-/** Deep-merge stored settings over defaults so new fields always exist. */
+const LAYOUTS = ['classic', 'technical', 'journey', 'board'];
+const THEMES = ['amber', 'white', 'green', 'red', 'colour'];
+
+/** Deep-merge stored settings over defaults so new fields always exist; map retired values to current ones. */
 export function withDefaults(s: unknown): Settings {
+  const out = merged(s);
+  const d = out.display;
+  if (!LAYOUTS.includes(d.layout)) d.layout = (d.layout as string) === 'strips' ? 'board' : 'classic';
+  if (!THEMES.includes(d.appearance.theme)) d.appearance.theme = 'amber';
+  return out;
+}
+
+function merged(s: unknown): Settings {
   const merge = (d: any, v: any): any => {
     if (Array.isArray(d)) return Array.isArray(v) ? v : d;
     if (d && typeof d === 'object') {

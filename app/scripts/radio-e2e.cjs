@@ -47,7 +47,7 @@ const isLive = v => v.state === 'live' || v.state === 'buffering';
   let p = await open(b, settings({}));
   let r = await waitFor(p, v => v.state === 'needs-tap' || isLive(v), 10000);
   check('no tap yet → "needs-tap"', r.v?.state === 'needs-tap', r.v?.state);
-  check('screen says "Tap to resume Karachi ATC"', /tap to resume karachi atc/i.test(await label(p)));
+  check("screen says \"Tap to start Karachi ATC\"", /tap to start karachi atc/i.test(await label(p)));
   await p.mouse.click(640, 400);
   r = await waitFor(p, isLive, 10000);
   check('a tap starts the radio', !!r.after, `after ${r.after} ms`);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { backoffSec, tooFarBehind, dataStopped } from '../web/radio';
-import { radioLabel } from '../web/components/RadioMark';
+import { radioLabel } from '../web/radioLabel';
 
 const base = { state: 'live', reason: null, muted: false, meter: true, level: 0, transmitting: false, quietFor: 0, retryIn: null, sleepAt: null, behind: 0, reconnects: 0 } as const;
 

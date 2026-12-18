@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, KHI, withDefaults } from '../shared/defaults';
-import { aircraftLine, anchorPhrase, metricSlots, placeLine, statusLine, title } from '../web/format';
+import { aircraftLine, anchorPhrase, metricSlots, placeLine, statusLine, statusInfo, title } from '../web/format';
 import { decodeWx } from '../core/weather';
 import { cleanName, airlineForFlight } from '../core/logos';
 import { elevationDeg } from '../shared/geo';
@@ -19,7 +19,7 @@ const allText = (...xs: unknown[]) => JSON.stringify(xs);
 describe('missing fields never print placeholders', () => {
   it('a flight with no identity, route or type produces no "null"/"undefined"', () => {
     const t = title(base, S.display, false);
-    const out = allText(t, aircraftLine(base, S.display), placeLine(null, S.display), anchorPhrase(base, S), statusLine(base, S.display), metricSlots(base, S, 0));
+    const out = allText(t, aircraftLine(base, S.display), placeLine(null, S.display), anchorPhrase(base, S), statusLine(base, S), metricSlots(base, S, 0));
     expect(out).not.toMatch(/null"|undefined|NaN|N\/A|Unknown/);
   });
   it('falls back to registration when there is no flight number or airline (cargo charters)', () => {
@@ -31,11 +31,21 @@ describe('missing fields never print placeholders', () => {
 describe('status', () => {
   it('overhead gives height and where to look', () => {
     const f = { ...base, rankReason: 'overhead', pos: { ...base.pos, alt: 4890 }, geom: { ...base.geom, bearing: 45, elevation: 40 } };
-    expect(statusLine(f, S.display)).toBe('Overhead now · 4,900 ft · look northeast');
+    expect(statusLine(f, S)).toBe('Overhead now · 4,900 ft · look northeast');
+    const airport = structuredClone(S); airport.tracking.mode = 'airport'; airport.tracking.viewer = null; airport.tracking.airport = KHI;
+    expect(statusLine(f, airport)).toBe('Over KHI · 4,900 ft');
   });
-  it('incoming says when and from where', () => {
+  it('incoming says when and from where — and never "you" when watching an airport', () => {
     const f = { ...base, rankReason: 'incoming', geom: { ...base.geom, bearing: 270, closestInSec: 100, approaching: true } };
-    expect(statusLine(f, S.display)).toBe('Heading your way · closest in about 2 minutes · from the west');
+    expect(statusLine(f, S)).toBe('Coming in from the west · nearest in about 2 min');
+    const airport = structuredClone(S); airport.tracking.mode = 'airport'; airport.tracking.viewer = null; airport.tracking.airport = KHI;
+    expect(statusLine(f, airport)).toBe('Approaching KHI · about 2 min');
+    expect(statusLine({ ...f, phase: { code: 'final', label: 'Final approach, runway 25L', runway: '25L' } }, airport)).toBe('Final approach, runway 25L');
+  });
+  it('climb / descent trend follows the phase', () => {
+    expect(statusInfo({ ...base, phase: { code: 'climbing', label: 'Climbing', runway: null } }, S)?.trend).toBe('up');
+    expect(statusInfo({ ...base, phase: { code: 'final', label: 'Final approach', runway: null } }, S)?.trend).toBe('down');
+    expect(statusInfo({ ...base, pos: { ...base.pos, onGround: true }, phase: { code: 'taxi-in', label: 'Taxiing in', runway: null } }, S)?.trend).toBe('ground');
   });
 });
 
@@ -50,9 +60,12 @@ describe('anchor wording', () => {
 
 describe('settings', () => {
   it('withDefaults keeps a cleared anchor and fills new fields', () => {
-    const s = withDefaults({ tracking: { anchor: null }, display: { layout: 'retro' } });
+    const s = withDefaults({ tracking: { anchor: null }, display: { layout: 'journey' } });
     expect(s.tracking.anchor).toBeNull();
-    expect(s.display.layout).toBe('retro');
+    expect(s.display.layout).toBe('journey');
+    // retired layouts from earlier versions map to current ones
+    expect(withDefaults({ display: { layout: 'retro' } }).display.layout).toBe('classic');
+    expect(withDefaults({ display: { layout: 'strips' } }).display.layout).toBe('board');
     expect(s.display.units.speed).toBe('kt');
   });
 });
