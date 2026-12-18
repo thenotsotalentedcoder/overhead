@@ -66,7 +66,7 @@ export class Radio {
   private lastBufferedEnd = 0;
   private txUntil = 0;
   private lastTxAt = 0;
-  private corsMode: 'try' | 'no';
+  private corsMode: 'try' | 'no' = 'try';
   private volume = 0.5;
   private muted = false;
   private sleepAt: number | null = null;
@@ -82,11 +82,12 @@ export class Radio {
   onSleepEnd: () => void = () => {};
 
   constructor(public source: string) {
-    // Remember for a day that this stream refuses cross-origin reads (only after confirming it plays without them).
-    const c = localStorage.getItem('atc.cors');
-    this.corsMode = c && Date.now() - Number(c) < 86400e3 ? 'no' : 'try';
+    // Every connection tries the waveform path first. Nothing is remembered across connections: an earlier build
+    // saved "no waveform" for a day after a single failure, which hid the waveform. Clear that leftover.
+    localStorage.removeItem('atc.cors');
+    this.corsMode = 'try';
     window.setInterval(() => this.tick(), 250);
-    window.addEventListener('online', () => { if (this.wanted && this.view.state !== 'live') { this.attempt = 0; this.connect(); } });
+    window.addEventListener('online', () => { if (this.wanted && this.view.state !== 'live') { this.attempt = 0; this.corsMode = 'try'; this.connect(); } });
     if ('mediaSession' in navigator) {
       navigator.mediaSession.setActionHandler?.('play', () => this.onUserIntent(true));
       navigator.mediaSession.setActionHandler?.('pause', () => this.onUserIntent(false));
@@ -192,7 +193,6 @@ export class Radio {
       this.everPlayed = true;
       this.attempt = 0;
       this.lastDataAt = Date.now();
-      if (!tryMeter && localStorage.getItem('atc.cors') == null) localStorage.setItem('atc.cors', String(Date.now()));
       if (tryMeter && !this.analyser) this.attachMeter(a);
       if (!this.lastTxAt) this.lastTxAt = Date.now();
       this.set({ state: 'live', reason: null, meter: !!this.analyser, retryIn: null });
@@ -237,8 +237,8 @@ export class Radio {
   private fail(neverPlayed: boolean) {
     this.teardown();
     if (!this.wanted) return;
-    // Not yet confirmed that the stream refuses cross-origin reads: keep trying the meter path on the next attempt.
-    if (localStorage.getItem('atc.cors') == null) this.corsMode = 'try';
+    // The next attempt tries the waveform path again.
+    this.corsMode = 'try';
     const wait = backoffSec(this.attempt++);
     this.retryAt = Date.now() + wait * 1000;
     this.set({
@@ -297,7 +297,7 @@ export class Radio {
     if (starving !== (this.view.state === 'buffering')) this.set({ state: starving ? 'buffering' : 'live' });
 
     const behind = end ? end - a.currentTime : null;
-    if (tooFarBehind(behind)) { this.attempt = 0; this.connect(); return; }
+    if (tooFarBehind(behind)) { this.attempt = 0; this.corsMode = 'try'; this.connect(); return; }
 
     let level = 0, tx: boolean | null = null;
     if (this.analyser && this.buf) {
