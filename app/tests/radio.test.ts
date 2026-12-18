@@ -21,11 +21,11 @@ describe('radio reconnect policy', () => {
 
 describe('radio labels', () => {
   it('distinguishes quiet channel, buffering, feed down and verification', () => {
-    expect(radioLabel({ ...base, transmitting: true })).toBe('ATC');
-    expect(radioLabel({ ...base, quietFor: 200 })).toBe('ATC · quiet 3 min');
-    expect(radioLabel({ ...base, state: 'buffering' })).toBe('ATC · buffering');
-    expect(radioLabel({ ...base, state: 'unavailable', reason: 'down', retryIn: 30 })).toBe('ATC · feed down · retrying in 30 s');
-    expect(radioLabel({ ...base, state: 'unavailable', reason: 'verify' })).toBe('ATC · LiveATC wants to verify this browser');
-    expect(radioLabel({ ...base, muted: true, transmitting: true })).toBe('ATC · muted');
+    expect(radioLabel({ ...base, transmitting: true })).toBe('Karachi ATC');
+    expect(radioLabel({ ...base, quietFor: 200 })).toBe('Karachi ATC · quiet 3 min');
+    expect(radioLabel({ ...base, state: 'buffering' })).toBe('Karachi ATC · buffering');
+    expect(radioLabel({ ...base, state: 'unavailable', reason: 'down', retryIn: 30 })).toBe('Karachi ATC · feed down · retrying in 30 s');
+    expect(radioLabel({ ...base, state: 'unavailable', reason: 'verify' })).toBe('Karachi ATC · LiveATC wants to verify this browser');
+    expect(radioLabel({ ...base, muted: true, transmitting: true })).toBe('Karachi ATC · muted');
   });
 });

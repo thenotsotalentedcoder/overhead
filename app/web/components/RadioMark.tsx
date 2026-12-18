@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Settings } from '../../shared/types';
-import { getRadio, useRadio, type RadioView } from '../radio';
+import { getRadio, useRadio } from '../radio';
+import { radioPanelLabel } from '../radioLabel';
 
 /** A small live oscilloscope of the real ATC audio. Flat when nobody is talking; never drawn from anything else. */
 function Waveform({ dots }: { dots: boolean }) {
@@ -47,28 +48,6 @@ function Waveform({ dots }: { dots: boolean }) {
   return <canvas ref={ref} className="rm-wave" aria-hidden="true" />;
 }
 
-export function radioLabel(v: RadioView): string {
-  const mins = (s: number) => `${Math.floor(s / 60)} min`;
-  let t: string;
-  switch (v.state) {
-    case 'live':
-      t = v.transmitting === false && v.quietFor != null && v.quietFor >= 60 ? `ATC · quiet ${mins(v.quietFor)}` : 'ATC';
-      break;
-    case 'buffering': t = 'ATC · buffering'; break;
-    case 'connecting': case 'reconnecting': t = 'ATC · connecting'; break;
-    case 'unavailable': {
-      const retry = v.retryIn != null ? ` · retrying in ${v.retryIn} s` : '';
-      t = v.reason === 'down' ? `ATC · feed down${retry}`
-        : v.reason === 'verify' ? 'ATC · LiveATC wants to verify this browser'
-          : v.reason === 'offline' ? 'ATC · no internet'
-            : `ATC unavailable${retry}`;
-      break;
-    }
-    default: t = 'ATC';
-  }
-  return v.muted && v.state !== 'unavailable' ? `${t} · muted` : t;
-}
-
 /** The only trace of the radio on the display: a tiny "ATC" mark with a live waveform of the real audio. */
 export function RadioMark({ s }: { s: Settings }) {
   const v = useRadio();
@@ -81,9 +60,9 @@ export function RadioMark({ s }: { s: Settings }) {
   const motionOk = !s.display.motion.reduced && !s.display.motion.lightweight;
   const showWave = v.state === 'live' && v.meter && motionOk;
   return (
-    <div className={`radio-mark ${v.state} ${v.transmitting ? 'tx' : ''}`} aria-label={`Karachi ATC: ${radioLabel(v)}`}>
+    <div className={`radio-mark ${v.state} ${v.transmitting ? 'tx' : ''}`} aria-label={radioPanelLabel(v)}>
       {showWave && <Waveform dots />}
-      <span className="rm-label">{radioLabel(v)}</span>
+      <span className="rm-label">{radioPanelLabel(v)}</span>
     </div>
   );
 }

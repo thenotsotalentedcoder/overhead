@@ -37,9 +37,9 @@ describe('status', () => {
   });
   it('incoming says when and from where — and never "you" when watching an airport', () => {
     const f = { ...base, rankReason: 'incoming', geom: { ...base.geom, bearing: 270, closestInSec: 100, approaching: true } };
-    expect(statusLine(f, S)).toBe('Coming in from the west · nearest in about 2 min');
+    expect(statusLine(f, S)).toBe('In from the west · nearest in 2 min');
     const airport = structuredClone(S); airport.tracking.mode = 'airport'; airport.tracking.viewer = null; airport.tracking.airport = KHI;
-    expect(statusLine(f, airport)).toBe('Approaching KHI · about 2 min');
+    expect(statusLine(f, airport)).toBe('Approaching KHI · 2 min');
     expect(statusLine({ ...f, phase: { code: 'final', label: 'Final approach, runway 25L', runway: '25L' } }, airport)).toBe('Final approach, runway 25L');
   });
   it('climb / descent trend follows the phase', () => {

@@ -27,13 +27,26 @@ export function TrendIcon({ trend, className }: { trend: Trend; className?: stri
   return <Pixel grid={g} className={`trend trend-${trend} ${className ?? ''}`} title={label} />;
 }
 
-/** A small aircraft seen from above (Material Icons "flight", Apache-2.0): tilted up for departures, down for arrivals. */
+// Aircraft from above, nose right, drawn on the pixel grid (crisp at small sizes, where a tilted shape blurs).
+const PLANE: Grid = [
+  '.....#.....',
+  '.....##....',
+  '.....###...',
+  '#....####..',
+  '###########',
+  '#....####..',
+  '.....###...',
+  '.....##....',
+  '.....#.....',
+];
+
+/** A small aircraft with the climb (departures) or descent (arrivals) arrow after it. */
 export function PlaneIcon({ kind, className }: { kind: 'arrival' | 'departure' | 'level'; className?: string }) {
-  const r = kind === 'departure' ? 45 : kind === 'arrival' ? 135 : 90;
   return (
-    <svg className={`plane plane-${kind} ${className ?? ''}`} viewBox="0 0 24 24" fill="currentColor" role="img" aria-label={kind === 'arrival' ? 'Arrival' : kind === 'departure' ? 'Departure' : 'Aircraft'}>
-      <path transform={`rotate(${r} 12 12)`} d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z" />
-    </svg>
+    <span className={`plane plane-${kind} ${className ?? ''}`} role="img" aria-label={kind === 'arrival' ? 'Arrivals' : kind === 'departure' ? 'Departures' : 'Aircraft'}>
+      <Pixel grid={PLANE} />
+      {kind !== 'level' && <Pixel grid={kind === 'departure' ? CLIMB : DESCEND} />}
+    </span>
   );
 }
 

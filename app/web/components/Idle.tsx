@@ -3,7 +3,6 @@ import type { IdleInfo, ScheduleItem, Settings, Weather } from '../../shared/typ
 import { cardinal } from '../../shared/geo';
 import { fmtTime, zoneFor } from '../format';
 import { PlaneIcon } from './Icons';
-import { AirlineLogo, hasLogo } from './Logo';
 
 function Clock({ s, now }: { s: Settings; now: number }) {
   const d = s.display;
@@ -48,12 +47,12 @@ function boardStatus(it: ScheduleItem): string | null {
   return null;
 }
 
-function List({ kind, items, s, info, unitPx }: { kind: 'arrivals' | 'departures'; items: ScheduleItem[] | null; s: Settings; info: IdleInfo; unitPx: number }) {
+function List({ kind, items, s, info }: { kind: 'arrivals' | 'departures'; items: ScheduleItem[] | null; s: Settings; info: IdleInfo }) {
   const d = s.display;
   const code = info.airport?.iata;
   return (
     <section className="sched" aria-label={kind}>
-      <h2><PlaneIcon kind={kind === 'arrivals' ? 'arrival' : 'departure'} /><span>{kind === 'arrivals' ? 'Arrivals' : 'Departures'}</span>{code && <span className="sched-code">{code}</span>}</h2>
+      <h2><PlaneIcon kind={kind === 'arrivals' ? 'arrival' : 'departure'} /><span>{kind === 'arrivals' ? 'Arrivals' : 'Departures'}{code ? ` · ${code}` : ''}</span></h2>
       {items === null ? <p className="sched-na">Schedule unavailable right now</p>
         : !items.length ? <p className="sched-na">No further {kind} listed</p>
           : (
@@ -65,7 +64,6 @@ function List({ kind, items, s, info, unitPx }: { kind: 'arrivals' | 'departures
                 return (
                   <li key={(it.flightNumber ?? '') + i}>
                     <span className="si-time">{t ? fmtTime(t, d, zoneFor(d, info.airport)) : ''}</span>
-                    <span className="si-logo">{hasLogo(it.airline, true) && <AirlineLogo airline={it.airline} s={s} maxW={unitPx * 3.2} maxH={unitPx * 3.2} icon />}</span>
                     <span className="si-id">{it.flightNumber ?? it.airline?.name ?? ''}</span>
                     <span className="si-city">{city ?? ''}</span>
                     <span className={`si-st ${st ? 'on' : ''}`}>{st ?? ''}</span>
@@ -108,7 +106,7 @@ export function IdleScreen({ s, info, notice, unitPx }: { s: Settings; info: Idl
       </div>
       {info && lists.length > 0 && (
         <div className="idle-lists" key={lists.join()}>
-          {lists.map(k => <List key={k} kind={k} items={info[k]} s={s} info={info} unitPx={unitPx} />)}
+          {lists.map(k => <List key={k} kind={k} items={info[k]} s={s} info={info} />)}
         </div>
       )}
       {notice && <div className="idle-notice">{notice}</div>}

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Flight, Settings } from '../../shared/types';
-import { AirlineLogo, hasLogo, type LogoState } from './Logo';
+import { AirlineLogo, hasLogo, logoKind, type LogoState } from './Logo';
 import { TrendIcon, RouteArrow } from './Icons';
 import {
   aircraftLine, airportCode, anchorPhrase, fmtAlt, fmtDuration, fmtTime, flightIdent, metricSlots, num, placeLine, progress, statusInfo, trendOf, zoneFor,
@@ -111,13 +111,18 @@ export function FlightCard({ f, s, unitPx, now }: { f: Flight; s: Settings; unit
   const [logoState, setLogoState] = useState<LogoState>('none');
   const wantLogo = d.logo !== 'hidden' && hasLogo(f.airline);
   const logoShown = wantLogo && logoState !== 'failed' && logoState !== 'none';
-  const logoBox = d.logo === 'large' ? { w: unitPx * 34, h: unitPx * 15 } : d.logo === 'medium' ? { w: unitPx * 26, h: unitPx * 11 } : { w: unitPx * 18, h: unitPx * 6 };
+  // Like TheFlightWall: the airline's symbol mark, big and square, when it has one; else its wordmark.
+  const symbol = logoKind(f.airline) === 'symbol';
+  const logoBox = symbol
+    ? (d.logo === 'large' ? { w: unitPx * 24, h: unitPx * 24 } : d.logo === 'medium' ? { w: unitPx * 17, h: unitPx * 17 } : { w: unitPx * 10, h: unitPx * 10 })
+    : (d.logo === 'large' ? { w: unitPx * 34, h: unitPx * 15 } : d.logo === 'medium' ? { w: unitPx * 26, h: unitPx * 11 } : { w: unitPx * 18, h: unitPx * 6 });
 
-  // Title: with a logo on screen the airline name is not printed again.
+  // Title: a wordmark already says the airline's name, so it isn't printed again; a symbol doesn't, so it is.
+  const nameInLogo = logoShown && !symbol;
   const ident = flightIdent(f, d) ?? f.reg ?? f.callsign;
   const name = f.airline?.name ?? null;
-  const primary = d.title === 'reg' ? f.reg ?? ident : d.title === 'callsign' ? f.callsign ?? ident : d.title === 'flight' ? ident : (logoShown ? ident : name ?? ident);
-  const secondary = d.title === 'airline' ? (!logoShown && name ? ident : null) : (!logoShown && name && !minimal ? name : null);
+  const primary = d.title === 'reg' ? f.reg ?? ident : d.title === 'callsign' ? f.callsign ?? ident : d.title === 'flight' ? ident : (nameInLogo ? ident : name ?? ident);
+  const secondary = d.title === 'airline' ? (!nameInLogo && name ? ident : null) : (!nameInLogo && name && !minimal ? name : null);
   let ac = minimal ? null : aircraftLine(f, d);
   if (ac && d.appearance.density === 'detailed' && f.reg && !ac.includes(f.reg)) ac = `${ac} · ${f.reg}`;
   const hasRoute = !!(f.origin || f.destination);
@@ -127,7 +132,7 @@ export function FlightCard({ f, s, unitPx, now }: { f: Flight; s: Settings; unit
     <article className={`card layout-${d.layout} ${wantLogo && logoState !== 'failed' ? 'has-logo' : 'no-logo'} ${hasRoute ? '' : 'no-route'}`}>
       {wantLogo && logoState !== 'failed' && (
         <div className="logo-cell" style={{ width: logoBox.w }}>
-          <AirlineLogo airline={f.airline} s={s} maxW={logoBox.w} maxH={logoBox.h} onState={setLogoState} />
+          <AirlineLogo airline={f.airline} s={s} maxW={logoBox.w} maxH={logoBox.h} icon={symbol} onState={setLogoState} />
         </div>
       )}
       <div className="text-cell">

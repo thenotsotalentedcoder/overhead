@@ -75,12 +75,12 @@ export function Controls() {
   if (open) return null;
   return (
     <nav className={`controls ${visible ? 'show' : ''}`} aria-label="Display controls" aria-hidden={!visible}>
-      <button onClick={openSettings}><kbd>S</kbd>Settings</button>
-      <button onClick={cycleLayout}><kbd>L</kbd>{LAYOUT_NAME[settings.display.layout]}</button>
-      <button onClick={() => (window as any).__next?.()}><kbd>→</kbd>Next</button>
-      <button onClick={() => set({ paused: !paused })}><kbd>␣</kbd>{paused ? 'Resume' : 'Pause'}</button>
-      <button onClick={toggleRadio} className={settings.display.audio.on ? 'on' : ''}><kbd>R</kbd>ATC {settings.display.audio.on ? 'on' : 'off'}</button>
-      <button onClick={toggleFull}><kbd>F</kbd>Full screen</button>
+      <button onClick={openSettings}>Settings</button>
+      <button onClick={cycleLayout}>{LAYOUT_NAME[settings.display.layout]}</button>
+      <button onClick={() => (window as any).__next?.()}>Next</button>
+      <button onClick={() => set({ paused: !paused })}>{paused ? 'Resume' : 'Pause'}</button>
+      <button onClick={toggleRadio} className={settings.display.audio.on ? 'on' : ''}>ATC {settings.display.audio.on ? 'on' : 'off'}</button>
+      <button onClick={toggleFull}>Full screen</button>
     </nav>
   );
 }
