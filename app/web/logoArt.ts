@@ -16,9 +16,16 @@ function tightSvg(url: string) {
   if (!tightCache.has(url)) {
     tightCache.set(url, (async () => {
       try {
-        const text = await (await fetch(url)).text();
-        const vb = text.match(/viewBox="([\d.\s-]+)"/)?.[1].trim().split(/\s+/).map(Number);
-        if (!vb || vb.length !== 4) return { url, aspect: 1 };
+        const r = await fetch(url);
+        if (!r.ok) return null;
+        const text = await r.text();
+        let vb = text.match(/viewBox=["']([\d.\s,eE+-]+)["']/)?.[1].trim().split(/[\s,]+/).map(Number);
+        if (!vb || vb.length !== 4 || vb.some(n => !Number.isFinite(n))) {
+          // no viewBox: take it from width/height so the crop below still works
+          const w = parseFloat(text.match(/<svg[^>]*\swidth=["']([\d.]+)/)?.[1] ?? ''), h = parseFloat(text.match(/<svg[^>]*\sheight=["']([\d.]+)/)?.[1] ?? '');
+          if (!(w > 0 && h > 0)) return { url, aspect: 1 };
+          vb = [0, 0, w, h];
+        }
         const S = 512;
         const img = await loadImage(URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' })));
         if (!img) return null;
@@ -29,9 +36,14 @@ function tightSvg(url: string) {
         let x0 = S, y0 = S, x1 = -1, y1 = -1;
         for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (px[(y * S + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
         if (x1 < 0) return null;
-        const k = vb[2] / S;
-        const nb = [vb[0] + x0 * k, vb[1] + y0 * k, (x1 - x0 + 1) * k, (y1 - y0 + 1) * k];
-        const out = text.replace(/viewBox="[^"]*"/, `viewBox="${nb.map(n => +n.toFixed(3)).join(' ')}"`);
+        // the SVG was drawn stretched to S×S, so each axis maps back with its own scale (logos are rarely square)
+        const kx = vb[2] / S, ky = vb[3] / S;
+        const nb = [vb[0] + x0 * kx, vb[1] + y0 * ky, (x1 - x0 + 1) * kx, (y1 - y0 + 1) * ky];
+        const vbAttr = `viewBox="${nb.map(n => +n.toFixed(3)).join(' ')}"`;
+        // width/height on the root would fix the old box size; drop them so the new viewBox decides the shape
+        const out = /viewBox=/.test(text)
+          ? text.replace(/viewBox=["'][^"']*["']/, vbAttr).replace(/<svg([^>]*?)\s(width|height)=["'][^"']*["']/g, '<svg$1').replace(/<svg([^>]*?)\s(width|height)=["'][^"']*["']/g, '<svg$1')
+          : text.replace(/<svg([^>]*?)\swidth=["'][^"']*["']/, '<svg$1').replace(/<svg([^>]*?)\sheight=["'][^"']*["']/, '<svg$1').replace('<svg', `<svg ${vbAttr}`);
         return { url: URL.createObjectURL(new Blob([out], { type: 'image/svg+xml' })), aspect: nb[2] / nb[3] };
       } catch { return null; }
     })());

@@ -3,6 +3,7 @@ import type { IdleInfo, ScheduleItem, Settings, Weather } from '../../shared/typ
 import { cardinal } from '../../shared/geo';
 import { fmtTime, zoneFor } from '../format';
 import { PlaneIcon } from './Icons';
+import { Fit } from './Fit';
 
 function Clock({ s, now }: { s: Settings; now: number }) {
   const d = s.display;
@@ -65,7 +66,7 @@ function List({ kind, items, s, info }: { kind: 'arrivals' | 'departures'; items
                   <li key={(it.flightNumber ?? '') + i}>
                     <span className="si-time">{t ? fmtTime(t, d, zoneFor(d, info.airport)) : ''}</span>
                     <span className="si-id">{it.flightNumber ?? it.airline?.name ?? ''}</span>
-                    <span className="si-city">{city ?? ''}</span>
+                    <span className="si-city"><Fit>{city ?? ''}</Fit></span>
                     <span className={`si-st ${st ? 'on' : ''}`}>{st ?? ''}</span>
                   </li>
                 );

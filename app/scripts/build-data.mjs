@@ -108,6 +108,43 @@ for (const a of ss) {
 for (const k in al) delete al[k]._cargo;
 fs.writeFileSync(path.join(out, 'airlines.json'), JSON.stringify(al));
 
+// Second logo source: Flyt Wingsuit (code MIT, data ODbL; ~3,000 airlines incl. small regional and cargo carriers).
+// Only its index is kept here; the SVGs load from jsDelivr at the pinned version (they are ~200 MB in total).
+// Logo files are the airlines' own trademarks, used for personal display only (same as soaring-symbols).
+const WINGSUIT_VERSION = '1.3.0';
+{
+  const cacheFile = path.join(root, '.cache', `wingsuit-${WINGSUIT_VERSION}.json`);
+  let ws = null;
+  try { ws = JSON.parse(fs.readFileSync(cacheFile, 'utf8')); } catch { /* not cached yet */ }
+  if (!ws) {
+    try {
+      const r = await fetch(`https://cdn.jsdelivr.net/npm/flyt-wingsuit@${WINGSUIT_VERSION}/data/airlines.json`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      ws = await r.json();
+      fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+      fs.writeFileSync(cacheFile, JSON.stringify(ws));
+    } catch (e) {
+      console.warn(`build-data: Flyt Wingsuit index unavailable (${e.message}); only the bundled logos will be used`);
+    }
+  }
+  // When several entries share a code (Emirates and Emirates SkyCargo are both UAE), keep the best match:
+  // active over defunct, passenger over cargo, an airline's main code over an alternate one.
+  const idx = {}, score = {};
+  for (const a of ws?.airlines ?? []) {
+    if (!a.logo?.full?.svg && !a.logo?.symbol?.svg) continue;
+    const entry = { s: a.slug, n: a.name, iata: a.iata || null, icon: a.logo?.symbol?.kind === 'icon' ? 1 : 0, full: a.logo?.full?.svg ? 1 : 0 };
+    const base = (a.status === 'active' || !a.status ? 4 : 0) + (/cargo/i.test(`${a.slug} ${(a.kind ?? []).join(' ')}`) ? 0 : 2) + (a.category === 'airline' ? 1 : 0);
+    for (const code of [a.icao, ...(a.icao_alt ?? [])]) {
+      if (!code || !/^[A-Z]{3}$/.test(code)) continue;
+      const sc = base * 2 + (code === a.icao ? 1 : 0);
+      if (score[code] != null && score[code] >= sc) continue;
+      idx[code] = entry; score[code] = sc;
+    }
+  }
+  fs.writeFileSync(path.join(out, 'wingsuit.json'), JSON.stringify({ v: WINGSUIT_VERSION, airlines: idx }));
+  console.log(`build-data: Flyt Wingsuit index ${Object.keys(idx).length} ICAO codes`);
+}
+
 // ---- static files for the browser and the Worker ----
 const pub = path.join(root, 'web/public');
 const pubData = path.join(pub, 'data');

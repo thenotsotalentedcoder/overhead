@@ -1,41 +1,42 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import type { Flight, Settings } from '../../shared/types';
 import { AirlineLogo, hasLogo, logoKind, type LogoState } from './Logo';
 import { TrendIcon, RouteArrow } from './Icons';
+import { Fit, FitScopeCtx, useFitScope } from './Fit';
 import {
-  aircraftLine, airportCode, anchorPhrase, fmtAlt, fmtDuration, fmtTime, flightIdent, metricSlots, num, placeLine, progress, statusInfo, trendOf, zoneFor,
+  aircraftLine, airportCode, anchorPhrase, fmtDuration, fmtTime, flightIdent, metricSlots, placeLine, progress, statusInfo, trendOf, zoneFor,
 } from '../format';
 
-/** Fit one line of display text to its box: shrink from `max` until it fits. */
-function useFit<T extends HTMLElement>(deps: unknown[], max: number) {
-  const ref = useRef<T>(null);
+/** The big route line: one line, shrunk from its CSS size until it fits; also marks where the second code starts. */
+function useRouteFit(deps: unknown[]) {
+  const ref = useRef<HTMLDivElement>(null);
+  const scope = useContext(FitScopeCtx);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const fit = () => {
-      el.style.fontSize = `${max}px`;
+      el.style.fontSize = '';
+      const max = parseFloat(getComputedStyle(el).fontSize);
       const avail = el.parentElement!.clientWidth, need = el.scrollWidth;
-      el.style.fontSize = `${need > avail ? Math.max(12, Math.floor(max * (avail / need) * 0.97)) : max}px`;
+      if (need > avail) el.style.fontSize = `${Math.max(12, Math.floor(max * (avail / need) * 0.97))}px`;
       const codes = el.querySelectorAll<HTMLElement>('.code');
       if (codes.length === 2) el.parentElement!.parentElement!.style.setProperty('--to-x', `${codes[1].getBoundingClientRect().left - el.getBoundingClientRect().left}px`);
     };
     fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el.parentElement!);
-    void document.fonts?.ready.then(fit);
-    return () => ro.disconnect();
+    scope?.add(fit);
+    return () => { scope?.delete(fit); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [...deps, max]);
+  }, deps);
   return ref;
 }
 
-function Route({ f, s, maxPx }: { f: Flight; s: Settings; maxPx: number }) {
+function Route({ f, s }: { f: Flight; s: Settings }) {
   const d = s.display;
   const from = airportCode(f.origin, d), to = airportCode(f.destination, d);
   const anchor = d.appearance.density !== 'minimal' ? anchorPhrase(f, s) : null;
   const showPlaces = d.appearance.density !== 'minimal' && !anchor;
   const fromPlace = showPlaces ? placeLine(f.origin, d) : null, toPlace = showPlaces ? placeLine(f.destination, d) : null;
-  const ref = useFit<HTMLDivElement>([from, to, d.layout], maxPx);
+  const ref = useRouteFit([from, to, d.layout]);
   if (!from && !to) return null;
   return (
     <div className="route-block">
@@ -46,9 +47,9 @@ function Route({ f, s, maxPx }: { f: Flight; s: Settings; maxPx: number }) {
               : <><span className="route-word">To</span><span className="code">{to}</span></>}
         </div>
       </div>
-      {anchor ? <div className="places"><span className="place">{anchor}</span></div>
-        : fromPlace && toPlace && from && to ? <div className="places split"><span className="place">{fromPlace}</span><span className="place">{toPlace}</span></div>
-          : fromPlace || toPlace ? <div className="places"><span className="place">{fromPlace ?? toPlace}</span></div> : null}
+      {anchor ? <div className="places"><Fit className="place">{anchor}</Fit></div>
+        : fromPlace && toPlace && from && to ? <div className="places split"><Fit className="place">{fromPlace}</Fit><Fit className="place">{toPlace}</Fit></div>
+          : fromPlace || toPlace ? <div className="places"><Fit className="place">{fromPlace ?? toPlace}</Fit></div> : null}
     </div>
   );
 }
@@ -56,7 +57,7 @@ function Route({ f, s, maxPx }: { f: Flight; s: Settings; maxPx: number }) {
 function Status({ f, s }: { f: Flight; s: Settings }) {
   const st = statusInfo(f, s);
   if (!st) return null;
-  return <div className="status">{st.trend && st.trend !== 'ground' && <TrendIcon trend={st.trend} />}<span>{st.text}</span></div>;
+  return <div className="status">{st.trend && st.trend !== 'ground' && <TrendIcon trend={st.trend} />}<Fit className="status-text">{st.text}</Fit></div>;
 }
 
 function Metrics({ f, s, now }: { f: Flight; s: Settings; now: number }) {
@@ -67,10 +68,10 @@ function Metrics({ f, s, now }: { f: Flight; s: Settings; now: number }) {
     <dl className="metrics" style={{ ['--n' as string]: m.length }}>
       {m.map(x => (
         <div className="metric" key={x.label}>
-          <dt>{x.label}</dt>
+          <dt><Fit lines={2} shrink={0.86}>{x.label}</Fit></dt>
           <dd>
             {x.key === 'altitude' && trend && trend !== 'ground' && <TrendIcon trend={trend} />}
-            <span className="mv">{x.value}</span>{x.unit && <span className="mu">{x.unit}</span>}
+            <Fit lines={1} className="mv-fit"><span className="mv">{x.value}</span>{x.unit && <span className="mu">{x.unit}</span>}</Fit>
           </dd>
         </div>
       ))}
@@ -96,9 +97,9 @@ function Journey({ f, s, now }: { f: Flight; s: Settings; now: number }) {
         </div>
       )}
       <div className="jtimes">
-        {dep && <div className="jt"><span className="jl">{dep.l}</span><span className="jv">{fmtTime(dep.v, d, zoneFor(d, f.origin))}</span></div>}
-        {remaining != null && remaining > 0 && <div className="jt mid"><span className="jl">To landing</span><span className="jv">{fmtDuration(remaining)}</span></div>}
-        {arr && <div className="jt end"><span className="jl">{arr.l}{sched ? ` · due ${sched}` : ''}</span><span className="jv">{fmtTime(arr.v, d, zoneFor(d, f.destination))}</span></div>}
+        {dep && <div className="jt"><Fit className="jl">{dep.l}</Fit><span className="jv">{fmtTime(dep.v, d, zoneFor(d, f.origin))}</span></div>}
+        {remaining != null && remaining > 0 && <div className="jt mid"><Fit className="jl">To landing</Fit><Fit lines={1} className="jv">{fmtDuration(remaining)}</Fit></div>}
+        {arr && <div className="jt end"><Fit className="jl">{`${arr.l}${sched ? ` · due ${sched}` : ''}`}</Fit><span className="jv">{fmtTime(arr.v, d, zoneFor(d, f.destination))}</span></div>}
       </div>
     </div>
   );
@@ -112,10 +113,12 @@ export function FlightCard({ f, s, unitPx, now }: { f: Flight; s: Settings; unit
   const wantLogo = d.logo !== 'hidden' && hasLogo(f.airline);
   const logoShown = wantLogo && logoState !== 'failed' && logoState !== 'none';
   // Like TheFlightWall: the airline's symbol mark, big and square, when it has one; else its wordmark.
+  // On the strip board the card shares the screen, so the logo is drawn smaller.
   const symbol = logoKind(f.airline) === 'symbol';
+  const lu = unitPx * (d.layout === 'board' ? 0.72 : 1);
   const logoBox = symbol
-    ? (d.logo === 'large' ? { w: unitPx * 24, h: unitPx * 24 } : d.logo === 'medium' ? { w: unitPx * 17, h: unitPx * 17 } : { w: unitPx * 10, h: unitPx * 10 })
-    : (d.logo === 'large' ? { w: unitPx * 34, h: unitPx * 15 } : d.logo === 'medium' ? { w: unitPx * 26, h: unitPx * 11 } : { w: unitPx * 18, h: unitPx * 6 });
+    ? (d.logo === 'large' ? { w: lu * 24, h: lu * 24 } : d.logo === 'medium' ? { w: lu * 17, h: lu * 17 } : { w: lu * 10, h: lu * 10 })
+    : (d.logo === 'large' ? { w: lu * 34, h: lu * 15 } : d.logo === 'medium' ? { w: lu * 26, h: lu * 11 } : { w: lu * 18, h: lu * 6 });
 
   // Title: a wordmark already says the airline's name, so it isn't printed again; a symbol doesn't, so it is.
   const nameInLogo = logoShown && !symbol;
@@ -126,72 +129,66 @@ export function FlightCard({ f, s, unitPx, now }: { f: Flight; s: Settings; unit
   let ac = minimal ? null : aircraftLine(f, d);
   if (ac && d.appearance.density === 'detailed' && f.reg && !ac.includes(f.reg)) ac = `${ac} · ${f.reg}`;
   const hasRoute = !!(f.origin || f.destination);
-  const routePx = unitPx * (d.layout === 'technical' || d.layout === 'journey' ? 13 : d.layout === 'board' ? 12 : 16);
+
+  // Everything must fit on the screen at once. Each line fits its width (shrink, then wrap); if the whole card is
+  // still taller than its space, the card's type scale (--k) comes down until it fits. Never cut, never scrolled.
+  const scope = useFitScope();
+  const cardRef = useRef<HTMLElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const card = cardRef.current, text = textRef.current;
+    if (!card || !text) return;
+    const fitAll = () => {
+      let k = 1;
+      card.style.setProperty('--k', '1');
+      scope.refit();
+      for (let i = 0; i < 5; i++) {
+        const stacked = getComputedStyle(card).flexDirection === 'column';
+        const logo = card.querySelector<HTMLElement>('.logo-cell');
+        const gap = parseFloat(getComputedStyle(card).rowGap) || 0;
+        const need = text.scrollHeight + (stacked && logo ? logo.offsetHeight + gap : 0);
+        const avail = card.clientHeight;
+        if (need <= avail + 1 || k <= 0.56) break;
+        k = Math.max(0.56, k * (avail / need) * 0.98);
+        card.style.setProperty('--k', String(k));
+        scope.refit();
+      }
+    };
+    fitAll();
+    let size = `${card.clientWidth}x${card.clientHeight}`;
+    const ro = new ResizeObserver(() => { const n = `${card.clientWidth}x${card.clientHeight}`; if (n !== size) { size = n; fitAll(); } });
+    ro.observe(card);
+    void document.fonts?.ready.then(fitAll);
+    const t = setTimeout(fitAll, 400); // logo size settles after it loads
+    return () => { ro.disconnect(); clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [f.id, primary, secondary, ac, d.layout, d.appearance.density, logoState, statusInfo(f, s)?.text, now - (now % 60)]);
 
   return (
-    <article className={`card layout-${d.layout} ${wantLogo && logoState !== 'failed' ? 'has-logo' : 'no-logo'} ${hasRoute ? '' : 'no-route'}`}>
-      {wantLogo && logoState !== 'failed' && (
-        <div className="logo-cell" style={{ width: logoBox.w }}>
-          <AirlineLogo airline={f.airline} s={s} maxW={logoBox.w} maxH={logoBox.h} icon={symbol} onState={setLogoState} />
-        </div>
-      )}
-      <div className="text-cell">
-        <div className="title">
-          {primary && <span className="ident">{primary}</span>}
-          {secondary && <span className="name">{secondary}</span>}
-        </div>
-        {f.operatedBy && !minimal && <div className="operated">Operated by {f.operatedBy}</div>}
-        <Route f={f} s={s} maxPx={routePx} />
-        {(ac || (d.status && !minimal)) && (
-          <div className="facts">
-            {ac && <div className="aircraft">{ac}</div>}
-            {d.status && !minimal && <Status f={f} s={s} />}
+    <FitScopeCtx.Provider value={scope.set}>
+      <article ref={cardRef} className={`card layout-${d.layout} ${wantLogo && logoState !== 'failed' ? 'has-logo' : 'no-logo'} ${hasRoute ? '' : 'no-route'}`}>
+        {wantLogo && logoState !== 'failed' && (
+          <div className="logo-cell" style={{ width: logoBox.w }}>
+            <AirlineLogo airline={f.airline} s={s} maxW={logoBox.w} maxH={logoBox.h} icon={symbol} onState={setLogoState} />
           </div>
         )}
-        {d.layout === 'technical' && <Metrics f={f} s={s} now={now} />}
-        {d.layout === 'journey' && <Journey f={f} s={s} now={now} />}
-      </div>
-    </article>
-  );
-}
-
-/**
- * An ATC flight progress strip: a paper strip split into boxes, coloured by purpose
- * (arrivals and departures on different strip colours, as in a tower's strip board).
- */
-export function Strip({ f, s }: { f: Flight; s: Settings }) {
-  const d = s.display;
-  const anchor = s.tracking.anchor;
-  const kind = f.pos.onGround ? 'gnd'
-    : anchor && (f.destination?.icao === anchor.icao || (f.destination?.iata && f.destination.iata === anchor.iata)) ? 'arr'
-      : anchor && (f.origin?.icao === anchor.icao || (f.origin?.iata && f.origin.iata === anchor.iata)) ? 'dep' : 'ovf';
-  const ident = flightIdent(f, d) ?? f.reg ?? f.callsign ?? '';
-  const from = airportCode(f.origin, d), to = airportCode(f.destination, d);
-  const trend = trendOf(f);
-  // Level in hundreds of feet, as written on a strip (e.g. 119 = 11,900 ft).
-  const level = f.pos.onGround ? 'GND' : String(Math.round(f.pos.alt / 100)).padStart(3, '0');
-  const t = f.times;
-  const time = t?.touchdown ? { v: t.touchdown, l: 'LDG', a: f.destination } : t?.eta && !f.pos.onGround ? { v: t.eta, l: 'ETA', a: f.destination } : t?.takeoff ? { v: t.takeoff, l: 'DEP', a: f.origin } : null;
-  const alt = fmtAlt(f.pos.alt, d);
-  return (
-    <li className={`strip strip-${kind}`} data-id={f.id}>
-      <div className="s-band" aria-hidden="true" />
-      <div className="s-box s-call">
-        <b>{ident}</b>
-        <small>{[f.typeCode, f.reg].filter(Boolean).join(' · ')}</small>
-      </div>
-      <div className="s-box s-route">
-        <b>{from ?? to ?? ''}</b>
-        <small>{from && to ? `→ ${to}` : ''}</small>
-      </div>
-      <div className="s-box s-level">
-        <b>{trend && trend !== 'ground' && <TrendIcon trend={trend} />}{level}</b>
-        <small>{f.pos.onGround ? (f.pos.gs >= 4 ? 'TAXI' : 'STAND') : `${num(alt.v)} ${alt.u}`}</small>
-      </div>
-      <div className="s-box s-time">
-        <b>{time ? fmtTime(time.v, d, zoneFor(d, time.a)) : ''}</b>
-        <small>{time?.l ?? ''}</small>
-      </div>
-    </li>
+        <div className="text-cell" ref={textRef}>
+          <div className="title">
+            {primary && <Fit className="ident">{primary}</Fit>}
+            {secondary && <Fit className="name">{secondary}</Fit>}
+          </div>
+          {f.operatedBy && !minimal && <Fit as="div" className="operated">{`Operated by ${f.operatedBy}`}</Fit>}
+          <Route f={f} s={s} />
+          {(ac || (d.status && !minimal)) && (
+            <div className="facts">
+              {ac && <Fit as="div" className="aircraft">{ac}</Fit>}
+              {d.status && !minimal && <Status f={f} s={s} />}
+            </div>
+          )}
+          {d.layout === 'technical' && <Metrics f={f} s={s} now={now} />}
+          {d.layout === 'journey' && <Journey f={f} s={s} now={now} />}
+        </div>
+      </article>
+    </FitScopeCtx.Provider>
   );
 }

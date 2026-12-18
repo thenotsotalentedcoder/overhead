@@ -1,8 +1,16 @@
 // Airline identity + logo resolution.
 //  1. soaring-symbols vector logos (MIT, bundled locally) — preferred, crisp at any size.
 //  2. FR24 operator logotype PNG (150 px wide) — fallback, proxied + cached; client only renders it small.
-//  3. none — the UI gives the airline name more room.
+//  2. Flyt Wingsuit vector logos (~3,000 airlines incl. regional and cargo carriers), loaded from jsDelivr.
+//  3. FR24 operator logotype PNG (150 px wide) — fallback, proxied + cached; client only renders it small.
+//  4. none — the UI gives the airline name more room.
 import { AIRLINE_LOGOS } from './geodata';
+import wingsuitJson from '../data/wingsuit.json';
+
+type Wing = { s: string; n: string; iata: string | null; icon: 0 | 1; full: 0 | 1 };
+const WING = wingsuitJson as unknown as { v: string; airlines: Record<string, Wing> };
+const wingUrl = (pkg: 'symbol' | 'logo', slug: string) =>
+  `https://cdn.jsdelivr.net/npm/flyt-wingsuit-${pkg}@${WING.v}/logos/${pkg === 'symbol' ? 'symbol' : 'full'}/${slug}.svg`;
 import { getJson } from './fr24';
 import type { Airline, LogoRef } from '../shared/types';
 
@@ -44,13 +52,17 @@ async function lookupOperator(icao: string) {
 export function resolveAirline(icao: string | null, name: string | null, iata: string | null): Airline | null {
   if (!icao && !name) return null;
   const ss = icao ? AIRLINE_LOGOS[icao] : undefined;
+  const wg = icao ? WING.airlines[icao] : undefined;
   let logo: LogoRef | null = null;
-  if (ss && (ss.logo || ss.icon)) {
-    const base = `/static/airlines/${ss.slug}`;
-    // The full-colour logo (the display lifts very dark parts so they read on black); the dark-background
-    // variant only when there is no colour one.
-    const word = ss.logo ? `${base}/logo.svg` : ss.logoDark ? `${base}/logo-dark.svg` : null;
-    const icon = ss.icon ? `${base}/icon.svg` : ss.iconDark ? `${base}/icon-dark.svg` : null;
+  // The full-colour logo (the display lifts very dark parts so they read on black); the dark-background
+  // variant only when there is no colour one. A symbol mark from either set, curated set first.
+  const base = ss ? `/static/airlines/${ss.slug}` : '';
+  const ssWord = ss ? (ss.logo ? `${base}/logo.svg` : ss.logoDark ? `${base}/logo-dark.svg` : null) : null;
+  const ssIcon = ss ? (ss.icon ? `${base}/icon.svg` : ss.iconDark ? `${base}/icon-dark.svg` : null) : null;
+  const wgWord = wg?.full ? wingUrl('logo', wg.s) : null;
+  const wgIcon = wg?.icon ? wingUrl('symbol', wg.s) : null;
+  const word = ssWord ?? wgWord, icon = ssIcon ?? wgIcon;
+  if (word || icon) {
     logo = { kind: 'vector', url: (word ?? icon)!, shape: word ? 'wordmark' : 'icon', iconUrl: icon };
   } else if (icao) {
     const op = ops[icao];
@@ -60,9 +72,9 @@ export function resolveAirline(icao: string | null, name: string | null, iata: s
   }
   return {
     icao,
-    iata: iata ?? ss?.iata ?? (icao ? ops[icao]?.iata ?? null : null),
+    iata: iata ?? ss?.iata ?? wg?.iata ?? (icao ? ops[icao]?.iata ?? null : null),
     // Curated brand name first; FR24 names can carry livery notes, e.g. "Qatar Airways (25 Years of Excellence Sticker)".
-    name: ss?.name ?? cleanName(name) ?? (icao ? cleanName(ops[icao]?.name ?? null) : null),
+    name: ss?.name ?? cleanName(name) ?? wg?.n ?? (icao ? cleanName(ops[icao]?.name ?? null) : null),
     color: ss?.color ?? null,
     logo,
   };

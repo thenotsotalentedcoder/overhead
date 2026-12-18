@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
 import type { Flight, Settings, Snapshot } from '../../shared/types';
 import { useStore } from '../state';
 import { useRotation } from '../rotation';
-import { FlightCard, Strip } from './FlightCard';
+import { FlightCard } from './FlightCard';
+import { StripBoard } from './StripBoard';
+import { Fit } from './Fit';
 import { IdleScreen } from './Idle';
 
 function useNow(ms: number) {
@@ -72,14 +73,14 @@ export function Stage({ s, unitPx }: { s: Settings; unitPx: number }) {
     return <IdleScreen s={s} info={idle} notice={dataNotice(snap, conn, busy)} unitPx={unitPx} />;
   }
 
-  const tray = d.layout === 'board' && rot.upcoming.length > 0;
+  const board = d.layout === 'board';
   return (
-    <div className={`stage ${tray ? 'with-tray' : ''}`}>
+    <div className={`stage ${board ? 'with-rack' : ''}`}>
       <div className="featured">
         {rot.message ? (
           <Transition id="__msg" mode={transition}>
             <div className="overflow-msg">
-              <div className="om-big">{rot.total} aircraft in range</div>
+              <Fit as="div" className="om-big">{`${rot.total} aircraft in range`}</Fit>
               <div className="om-small">Showing {d.rotation.max} at a time</div>
             </div>
           </Transition>
@@ -89,27 +90,7 @@ export function Stage({ s, unitPx }: { s: Settings; unitPx: number }) {
           </Transition>
         )}
       </div>
-      {tray && (
-        <aside className="tray" aria-label="Next aircraft">
-          <div className="tray-head"><span>Next</span><span>{rot.upcoming.length > 4 ? `+${rot.upcoming.length - 4} more` : ''}</span></div>
-          <ol>
-            <AnimatePresence initial={false}>
-              {rot.upcoming.slice(0, 4).map(f => (
-                <motion.div
-                  key={f.id}
-                  layout={!d.motion.reduced}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: d.motion.reduced ? 0 : 0.5, ease: [0.2, 0.7, 0.2, 1] }}
-                >
-                  <Strip f={f} s={s} />
-                </motion.div>
-              ))}
-            </AnimatePresence>
-          </ol>
-        </aside>
-      )}
+      {board && <StripBoard flights={[rot.current, ...rot.upcoming]} currentId={rot.message ? null : rot.current.id} s={s} now={now} reduced={d.motion.reduced} />}
       <footer className="stage-foot">
         <span className="data-delay">{delayed ? `Data delayed · ${lag} s` : paused ? 'Rotation paused' : ''}</span>
         {rot.overflow ? <OverflowNote mode={d.rotation.overflow} total={rot.total} roundSize={rot.roundSize} position={rot.position} />
