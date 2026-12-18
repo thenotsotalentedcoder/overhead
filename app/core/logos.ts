@@ -74,6 +74,9 @@ const PK_IATA: Record<string, string> = { PK: 'PIA', PA: 'ABQ', '9P': 'FJL', PF:
  * EY296 operated by GetJet -> airline Etihad, "Operated by GetJet Airlines".
  */
 export function airlineForFlight(flightNumber: string | null, op: { icao: string | null; name: string | null; iata: string | null } | null): { airline: Airline | null; operatedBy: string | null } {
+  // FR24 labels privately owned aircraft "Private owner" / "Private". That is not an airline: show none,
+  // so the card titles itself by callsign or registration instead.
+  if (op && !op.icao && /^private( owner)?$/i.test((op.name ?? '').trim())) op = null;
   const operator = op ? resolveAirline(op.icao, op.name, op.iata) : null;
   const prefix = flightNumber?.match(/^([A-Z0-9]{2})\d/)?.[1] ?? null;
   if (prefix && operator && operator.iata && prefix !== operator.iata) {

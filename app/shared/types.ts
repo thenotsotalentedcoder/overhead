@@ -191,7 +191,14 @@ export type DisplaySettings = {
   motion: { reduced: boolean; lightweight: boolean };
   status: boolean; // show flight phase line
   photo: boolean; // show aircraft photo where the layout allows
-  audio: { on: boolean; volume: number };
+  audio: {
+    on: boolean;
+    volume: number; // 0..1
+    keepOnIdle: boolean; // keep playing on the quiet (clock) screen
+    sleepMin: number; // 0 = no sleep timer; else stop after this many minutes
+    indicator: boolean; // small "ATC" mark on screen while playing
+    nightQuieter: boolean; // halve the volume during night dimming
+  };
 };
 
 export type Settings = { v: 1; tracking: TrackingSettings; display: DisplaySettings };

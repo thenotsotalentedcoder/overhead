@@ -260,3 +260,20 @@ img { display: block; }
 .layout-retro .sched h2 { font-weight: 700; text-transform: uppercase; }
 .layout-retro .sched li { font-size: calc(var(--u) * 3); grid-template-columns: calc(var(--u) * 11) minmax(0, 1fr) auto; text-transform: uppercase; font-weight: 700; }
 .layout-retro .si-word { display: none; }
+
+/* Karachi ATC mark: top-right, quiet. Lights up only while someone transmits (when a real meter is available). */
+.radio-mark {
+  position: absolute; top: max(14px, calc(var(--u) * 2.2)); right: max(16px, calc(var(--u) * 2.6));
+  display: flex; align-items: center; gap: calc(var(--u) * .8);
+  font-size: max(12px, calc(var(--u) * 2)); color: var(--ink-3); letter-spacing: .02em;
+  transition: color .4s var(--ease); pointer-events: none;
+}
+.radio-mark.tx { color: var(--ink-1); }
+.radio-mark.tap { color: var(--ink-2); font-size: max(13px, calc(var(--u) * 2.4)); }
+.rm-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 1em; }
+.rm-meter i { width: 3px; height: 100%; background: currentColor; opacity: .18; transition: opacity .12s linear; }
+.rm-meter i:nth-child(1) { height: 35%; } .rm-meter i:nth-child(2) { height: 55%; } .rm-meter i:nth-child(3) { height: 75%; } .rm-meter i:nth-child(4) { height: 90%; }
+.rm-meter i.on { opacity: 1; }
+.layout-retro .radio-mark { text-transform: uppercase; font-weight: 700; }
+.layout-retro .rm-meter i { width: 4px; height: 4px !important; border-radius: 50%; align-self: center; }
+.reduced .rm-meter i { transition: none; }

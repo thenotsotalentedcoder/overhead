@@ -72,7 +72,7 @@ export function statusLine(f: Flight, d: D): string | null {
     const a = fmtAlt(f.pos.alt, d);
     return `Overhead now · ${num(a.v)} ${a.u} · look ${cardinalWord(g.bearing)}`;
   }
-  if (!f.pos.onGround && f.rankReason === 'incoming' && g.closestInSec != null) return `Heading your way · ${mins(g.closestInSec)} · from the ${cardinalWord(g.bearing)}`;
+  if (!f.pos.onGround && f.rankReason === 'incoming' && g.closestInSec != null) return `Heading your way · closest in ${mins(g.closestInSec)} · from the ${cardinalWord(g.bearing)}`;
   if (!f.pos.onGround && f.rankReason === 'approaching you' && g.closestInSec != null) return `Passing near you in ${mins(g.closestInSec)} · ${cardinalWord(g.bearing)}`;
   return f.phase?.label ?? null;
 }

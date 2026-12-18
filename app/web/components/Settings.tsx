@@ -5,6 +5,7 @@ import type { AirportRef, FollowPin, MetricKey, Settings as S } from '../../shar
 import { MapPicker } from './MapPicker';
 import { METRIC_LABEL } from '../format';
 import { searchAirports } from '../airports';
+import { useRadio, getRadio, FEED_LABEL, FEED_DETAIL, LIVEATC_PLAYER } from '../radio';
 
 // ---------- primitives ----------
 
@@ -126,6 +127,36 @@ function FollowSearch({ onAdd, disabled }: { onAdd: (p: FollowPin) => void; disa
         </ul>
       )}
     </div>
+  );
+}
+
+// ---------- radio ----------
+
+function RadioSettings({ d, up }: { d: S['display']; up: (fn: (s: S) => void) => void }) {
+  const v = useRadio();
+  const a = d.audio;
+  const status =
+    !a.on ? 'Off'
+      : v.state === 'live' ? `Playing live${v.meter ? (v.transmitting ? ' · someone is talking' : ' · quiet channel') : ''}`
+        : v.state === 'connecting' ? 'Connecting…'
+          : v.state === 'needs-tap' ? 'Tap anywhere to start the sound'
+            : v.state === 'off' ? 'Paused (quiet screen or screen asleep)'
+              : `Feed unavailable · retrying${v.retryIn != null ? ` in ${v.retryIn} s` : ''}`;
+  return (
+    <>
+      <Toggle label="Play Karachi air traffic control" hint={`${FEED_LABEL} · ${FEED_DETAIL}. The channel can be silent for minutes; that's normal.`}
+        checked={a.on} onChange={on => up(s => { s.display.audio.on = on; })} />
+      <p className="hint radio-status" aria-live="polite">{status}{a.on && v.sleepAt ? ` · stops at ${new Date(v.sleepAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}</p>
+      <Range label="Volume" value={a.volume} min={0} max={1} step={0.05} onChange={x => up(s => { s.display.audio.volume = x; })} fmt={x => `${Math.round(x * 100)}%`} />
+      <Seg label="Sleep timer" value={a.sleepMin} options={[[0, 'Off'], [30, '30 min'], [60, '1 hour'], [120, '2 hours']]} onChange={x => up(s => { s.display.audio.sleepMin = x; })} />
+      <Toggle label="Keep playing on the quiet screen" hint="Off: the radio plays only while aircraft are shown" checked={a.keepOnIdle} onChange={x => up(s => { s.display.audio.keepOnIdle = x; })} />
+      <Toggle label="Quieter at night" hint="Half volume while night dimming is on" checked={a.nightQuieter} onChange={x => up(s => { s.display.audio.nightQuieter = x; })} />
+      <Toggle label="Show the ATC mark on screen" hint="A small mark with a level meter that lights up only when someone transmits" checked={a.indicator} onChange={x => up(s => { s.display.audio.indicator = x; })} />
+      <div className="row">
+        <button type="button" className="btn quiet" onClick={() => getRadio().setMuted(!getRadio().isMuted())}>Mute / unmute</button>
+        <a className="btn quiet" href={LIVEATC_PLAYER} target="_blank" rel="noreferrer">Open LiveATC's own player</a>
+      </div>
+    </>
   );
 }
 
@@ -334,7 +365,7 @@ export function SettingsSheet() {
           </Section>
 
           <Section id="radio" title="Karachi ATC radio">
-            <Toggle label="Play air traffic control" checked={false} disabled onChange={() => {}} hint="Not available yet: no verified, permitted Karachi (OPKC) feed. It will only be offered once LiveATC confirms an active feed and in-app playback." />
+            <RadioSettings d={d} up={up} />
           </Section>
 
           <Section id="presets" title="Presets">

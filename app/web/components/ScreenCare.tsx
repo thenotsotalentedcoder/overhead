@@ -34,5 +34,5 @@ export function useScreenCare(s: Settings) {
   const step = Math.floor(Date.now() / 180e3);
   const shift = sc.pixelShift ? { x: Math.round(Math.sin(step * 1.7) * 6), y: Math.round(Math.cos(step * 2.3) * 4) } : { x: 0, y: 0 };
   void tick;
-  return { sleeping, level, shift, wake: () => setWokenAt(Date.now()) };
+  return { sleeping, level, shift, night: dim < 1, wake: () => setWokenAt(Date.now()) };
 }

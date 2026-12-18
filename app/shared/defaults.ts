@@ -47,7 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
     motion: { reduced: false, lightweight: false },
     status: true,
     photo: false,
-    audio: { on: false, volume: 0.4 },
+    audio: { on: false, volume: 0.5, keepOnIdle: true, sleepMin: 0, indicator: true, nightQuieter: true },
   },
 };
 

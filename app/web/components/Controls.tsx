@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useStore } from '../state';
+import { getRadio } from '../radio';
 import type { DisplaySettings } from '../../shared/types';
 
 const LAYOUTS: DisplaySettings['layout'][] = ['classic', 'technical', 'journey', 'retro', 'strips'];
@@ -28,6 +29,9 @@ export function Controls() {
       if (e.key === ' ') { e.preventDefault(); set({ paused: !useStore.getState().paused }); }
       if (e.key === 'ArrowRight') (window as any).__next?.();
       if (e.key === 'f' || e.key === 'F') toggleFull();
+      if (e.key === 'r' || e.key === 'R') toggleRadio();
+      if (e.key === 'm' || e.key === 'M') getRadio().setMuted(!getRadio().isMuted());
+      if (e.key === '[' || e.key === ']') nudgeVolume(e.key === ']' ? 0.1 : -0.1);
       show();
     };
     let lastMove = 0;
@@ -41,6 +45,17 @@ export function Controls() {
   const openSettings = () => {
     const st = useStore.getState();
     st.set({ settingsOpen: true, controlsVisible: false, draft: structuredClone(st.settings) });
+  };
+  const toggleRadio = () => {
+    const st = useStore.getState();
+    const x = st.settings;
+    st.apply({ ...x, display: { ...x.display, audio: { ...x.display.audio, on: !x.display.audio.on } } });
+  };
+  const nudgeVolume = (dv: number) => {
+    const st = useStore.getState();
+    const x = st.settings;
+    const volume = Math.round(Math.max(0, Math.min(1, x.display.audio.volume + dv)) * 100) / 100;
+    st.apply({ ...x, display: { ...x.display, audio: { ...x.display.audio, volume } } });
   };
   const toggleFull = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -59,6 +74,7 @@ export function Controls() {
       <button onClick={cycleLayout}>Layout: {LAYOUT_NAME[settings.display.layout]}</button>
       <button onClick={() => set({ paused: !paused })}>{paused ? 'Resume rotation' : 'Pause rotation'}</button>
       <button onClick={() => (window as any).__next?.()}>Next aircraft</button>
+      <button onClick={toggleRadio}>{settings.display.audio.on ? 'Karachi ATC: on' : 'Karachi ATC: off'}</button>
       <button onClick={toggleFull}>Full screen</button>
     </nav>
   );

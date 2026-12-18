@@ -8,6 +8,8 @@ const SettingsSheet = lazy(() => import('./components/Settings').then(m => ({ de
 import { useScreenCare } from './components/ScreenCare';
 import type { AirportRef, Settings } from '../shared/types';
 import { nearestAirport } from './airports';
+import { getRadio } from './radio';
+import { RadioMark } from './components/RadioMark';
 
 function useViewport() {
   const [vp, setVp] = useState({ w: innerWidth, h: innerHeight });
@@ -44,6 +46,26 @@ export function App() {
   const snap = useStore(x => x.snapshot);
   const vp = useViewport();
   const care = useScreenCare(s);
+  const hasFlights = !!snap?.flights.length;
+
+  // ---- Karachi ATC radio: follows settings, screen sleep, the quiet screen and night dimming ----
+  const au = s.display.audio;
+  const radioWanted = au.on && !care.sleeping && (au.keepOnIdle || hasFlights);
+  useEffect(() => {
+    const r = getRadio();
+    if (radioWanted) r.start(); else r.stop();
+  }, [radioWanted]);
+  useEffect(() => { getRadio().setVolume(au.volume * (au.nightQuieter && care.night ? 0.5 : 1)); }, [au.volume, au.nightQuieter, care.night]);
+  useEffect(() => { getRadio().setSleep(au.on ? au.sleepMin : 0); }, [au.on, au.sleepMin]);
+  useEffect(() => {
+    // When the sleep timer runs out, the radio stays off (saved), instead of restarting on the next render.
+    getRadio().onSleepEnd = () => {
+      const st = useStore.getState();
+      const off = (x: Settings) => ({ ...x, display: { ...x.display, audio: { ...x.display.audio, on: false } } });
+      st.apply(off(st.settings));
+      if (st.draft) st.set({ draft: off(st.draft) });
+    };
+  }, []);
   const [idleAirport, setIdleAirport] = useState<AirportRef | null>(null);
 
   useEffect(() => { startNet(); void loadDeviceFromServer(); }, []);
@@ -84,10 +106,11 @@ export function App() {
     <div
       className={`app theme-${a.theme} font-${a.font} ${orient} layout-${s.display.layout} ${s.display.motion.reduced ? 'reduced' : ''} ${s.display.motion.lightweight ? 'light' : ''} ${settingsOpen ? 'previewing' : ''}`}
       style={style}
-      onPointerDown={care.sleeping ? care.wake : undefined}
+      onPointerDown={() => { getRadio().unlock(); if (care.sleeping) care.wake(); }}
     >
       <main className="screen" aria-label="Flights near you">
         <Stage s={s} unitPx={unit} />
+        <RadioMark s={s} />
       </main>
       <div className="dimmer" aria-hidden="true" />
       {care.sleeping && !settingsOpen && <div className="sleep" aria-label="Screen asleep. Tap to wake." />}

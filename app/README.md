@@ -18,6 +18,16 @@ npm start            # build the web app and serve it on http://127.0.0.1:4180
 
 Keys: `S` settings, `Space` pause rotation, `→` next aircraft, `F` full screen. A tap or mouse move shows the controls.
 
+## Karachi ATC radio
+
+Settings → Karachi ATC plays LiveATC's Karachi feed ("OPKC Gnd/Twr/Radar": Ground 121.6, Radar 125.5, Tower 118.3). It's off by default and **private use only**: LiveATC's terms don't allow its streams in third-party products.
+
+- Your browser plays the stream straight from LiveATC; nothing is relayed through the server. If it won't play, open the feed once in the same browser (https://d.liveatc.net/opkc), or use the "Open LiveATC's own player" button.
+- It reconnects quietly (5, 15, 30, then every 60 s), catches up when it drifts more than 20 s behind live, and stops on the sleep timer or when the screen sleeps. It never plays a recording as live.
+- Keys: `R` on/off, `M` mute, `[` `]` volume.
+- The level meter only appears if the stream lets the page read its audio. If not, there's no meter rather than a fake one.
+- Testing without LiveATC: `node scripts/fake-atc.mjs` runs a fake station on :8099. Open `http://127.0.0.1:4180/?atc=http://127.0.0.1:8099/opkc` (only honoured on localhost), or run `node scripts/radio-e2e.cjs`.
+
 ## Deploy on Cloudflare (free plan)
 
 Same app, with no PC needed: static files are served free, and one Durable Object polls FR24 while a screen is open. FR24 accepts Cloudflare's network (checked with a probe Worker on 2026-12-18).

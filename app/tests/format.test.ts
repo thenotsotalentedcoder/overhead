@@ -35,7 +35,7 @@ describe('status', () => {
   });
   it('incoming says when and from where', () => {
     const f = { ...base, rankReason: 'incoming', geom: { ...base.geom, bearing: 270, closestInSec: 100, approaching: true } };
-    expect(statusLine(f, S.display)).toBe('Heading your way · about 2 minutes · from the west');
+    expect(statusLine(f, S.display)).toBe('Heading your way · closest in about 2 minutes · from the west');
   });
 });
 
@@ -65,6 +65,7 @@ describe('data hygiene', () => {
     const r = airlineForFlight('EY296', { icao: 'GJT', name: 'GetJet Airlines', iata: 'GW' });
     expect(r.airline?.name).toBe('Etihad Airways');
     expect(r.operatedBy).toBe('GetJet Airlines');
+    expect(airlineForFlight(null, { icao: null, name: 'Private owner', iata: null }).airline).toBeNull();
     const same = airlineForFlight('QR604', { icao: 'QTR', name: 'Qatar Airways', iata: 'QR' });
     expect(same.operatedBy).toBeNull();
   });
