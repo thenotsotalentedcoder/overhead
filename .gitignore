@@ -31,3 +31,21 @@ app/android/keystore.properties
 *.jks
 *.keystore
 app/release/
+
+# editors / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Android local files (SDK path, Gradle/IDE caches)
+local.properties
+app/android/.idea/
+app/android/captures/
+*.hprof
+
+# test / tooling output
+coverage/
+app/tests/**/*.png
