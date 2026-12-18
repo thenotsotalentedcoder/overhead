@@ -9,7 +9,7 @@ import type { Flight } from '../shared/types';
 const base: Flight = {
   id: 'x', hex: null, reg: null, typeCode: null, model: null, callsign: null, flightNumber: null, airline: null, operatedBy: null,
   origin: null, destination: null,
-  pos: { lat: 24.9, lon: 67.1, alt: 3000, gs: 200, track: 70, vs: -700, onGround: false, ts: 0, source: 'ADS-B' },
+  pos: { lat: 24.9, lon: 67.1, alt: 3000, altAmsl: null, aglFt: null, gs: 200, track: 70, vs: -700, onGround: false, ts: 0, source: 'ADS-B' },
   geom: { from: 'viewer', fromLabel: 'you', distKm: 5, bearing: 45, elevation: 10, approaching: false, closestKm: null, closestInSec: null },
   phase: null, times: null, photo: null, pinned: false, rank: 3, rankReason: 'airborne',
 };
@@ -30,8 +30,10 @@ describe('missing fields never print placeholders', () => {
 
 describe('status', () => {
   it('overhead gives height and where to look', () => {
-    const f = { ...base, rankReason: 'overhead', pos: { ...base.pos, alt: 4890 }, geom: { ...base.geom, bearing: 45, elevation: 40 } };
+    const f = { ...base, rankReason: 'overhead', pos: { ...base.pos, alt: 4720, altAmsl: 4890 }, geom: { ...base.geom, bearing: 45, elevation: 40 } };
     expect(statusLine(f, S)).toBe('Overhead now · 4,900 ft · look northeast');
+    // no local pressure known: the barometric value is approximate below 10,000 ft and says so
+    expect(statusLine({ ...f, pos: { ...f.pos, altAmsl: null } }, S)).toBe('Overhead now · About 4,700 ft · look northeast');
     const airport = structuredClone(S); airport.tracking.mode = 'airport'; airport.tracking.viewer = null; airport.tracking.airport = KHI;
     expect(statusLine(f, airport)).toBe('Over KHI · 4,900 ft');
   });
@@ -93,5 +95,17 @@ describe('data hygiene', () => {
     expect(elevationDeg(2, 4900)).toBeGreaterThan(36);
     expect(elevationDeg(300, 20000)).toBeLessThan(0); // 300 km away at FL200 is below the horizon
     expect(elevationDeg(300, 35000)).toBeLessThan(1); // and barely above it at FL350
+  });
+});
+
+describe('landing aircraft', () => {
+  const landing: Flight = { ...base, pos: { ...base.pos, alt: 0, gs: 112 }, rankReason: 'incoming', geom: { ...base.geom, closestInSec: 180 }, phase: { code: 'landing', label: 'Landing, runway 25L', runway: '25L' } };
+  it('says it is landing, not "nearest in 3 min"', () => {
+    const s = structuredClone(S); s.tracking.viewer = s.tracking.centre;
+    expect(statusInfo(landing, s)?.text).toBe('Landing, runway 25L');
+  });
+  it('reads "Near the ground", not "0 ft", while FR24 still calls it airborne', () => {
+    const s = structuredClone(S); s.display.metrics.slots = ['altitude']; s.display.metrics.adaptive = false;
+    expect(metricSlots(landing, s, 0)[0].value).toBe('Near the ground');
   });
 });

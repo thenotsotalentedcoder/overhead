@@ -91,12 +91,18 @@ export function statusInfo(f: Flight, s: Settings): StatusInfo | null {
   const mins = (sec: number) => `${Math.max(1, Math.round(sec / 60))} min`;
   const personal = !!t.viewer && t.mode === 'nearby';
   const place = t.mode === 'airport' && t.airport ? (t.airport.iata ?? t.airport.icao ?? t.airport.name ?? 'the airport') : null;
+  // On or just off the runway the phase says it best; "nearest in N min" would project a landing aircraft onwards
+  // at its landing speed, and "overhead" is the less useful fact.
+  if (f.phase && (['taking-off', 'final', 'landing', 'just-landed'] as const).includes(f.phase.code as 'final')) return { trend, text: f.phase.label };
   if (!f.pos.onGround && f.rankReason === 'overhead') {
-    const a = fmtAlt(f.pos.alt, d);
-    const alt = `${num(a.v)} ${a.u}`;
-    return { trend, text: personal ? `Overhead now · ${alt} · look ${cardinalWord(g.bearing)}` : place ? `Over ${place} · ${alt}` : `Over the pin · ${alt}` };
+    const alt = altitudeText(f, d);
+    const tail = alt && alt !== 'Near the ground' ? ` · ${alt}` : '';
+    return { trend, text: personal ? `Overhead now${tail} · look ${cardinalWord(g.bearing)}` : place ? `Over ${place}${tail}` : `Over the pin${tail}` };
   }
+  // A time to the nearest point exists only for a steady path (tracker: kinematics.predictable); under ~45 s
+  // it is "passing now" rather than a countdown that would read "1 min" while the aircraft goes by.
   if (!f.pos.onGround && (f.rankReason === 'incoming' || f.rankReason === 'approaching you') && g.closestInSec != null) {
+    if (personal && g.closestInSec < 45) return { trend, text: `Passing now · look ${cardinalWord(g.bearing)}` };
     if (personal) return { trend, text: f.rankReason === 'incoming' ? `In from the ${cardinalWord(g.bearing)} · nearest in ${mins(g.closestInSec)}` : `Near you in ${mins(g.closestInSec)} · look ${cardinalWord(g.bearing)}` };
     // Not personal: fall back to what the aircraft is doing, if known; otherwise say where it is relative to the area.
     if (f.phase) return { trend, text: f.phase.label };
@@ -107,6 +113,45 @@ export function statusInfo(f: Flight, s: Settings): StatusInfo | null {
 
 /** Plain text (screen readers, strips). */
 export const statusLine = (f: Flight, s: Settings) => statusInfo(f, s)?.text ?? null;
+
+// ---------- altitude ----------
+
+/** At and above this barometric altitude, altitudes are flight levels (standard pressure), as ATC uses them. */
+export const TRANSITION_FT = 10000;
+
+/**
+ * The altitude to show, or a phrase when a number would mislead:
+ *  - on the ground: null (callers say "On ground");
+ *  - at FR24's 0 floor while still flagged airborne, or under 100 ft above the nearby airfield (QNH-corrected):
+ *    'near-ground' (a number there would be within its own error, and "0 ft" is never true in the air);
+ *  - at or above 10,000 ft: the barometric value as reported (a flight level: FL370 reads "37,000 ft");
+ *  - below: corrected to the local pressure (QNH), i.e. above sea level. Without a QNH the barometric value can
+ *    be a few hundred feet off, so it is rounded to 100 ft and marked approximate.
+ */
+export function altitudeFt(f: Flight): { ft: number; approx: boolean; below?: boolean } | 'near-ground' | null {
+  const p = f.pos;
+  if (p.onGround) return null;
+  // FR24's 0 floor: with a high QNH the real height can still be hundreds of feet (QNH 1035: up to ~600 ft),
+  // so with a QNH the floor becomes an upper bound ("Below 600 ft"); without one, or when that bound is low,
+  // "near the ground" is the honest reading.
+  if (p.alt <= 0) return p.altAmsl != null && p.aglFt != null && p.aglFt >= 150 ? { ft: Math.ceil(p.altAmsl / 100) * 100, approx: false, below: true } : 'near-ground';
+  if (p.alt >= TRANSITION_FT) return { ft: p.alt, approx: false };
+  if (p.altAmsl != null) {
+    if (p.aglFt != null && p.aglFt < 100) return 'near-ground';
+    return { ft: p.altAmsl, approx: false };
+  }
+  if (p.aglFt != null && p.aglFt < 300) return 'near-ground';
+  return { ft: Math.max(100, Math.round(p.alt / 100) * 100), approx: true };
+}
+
+/** Altitude as display text ("6,200 ft", "About 2,300 ft"), or "Near the ground"; null on the ground. */
+export function altitudeText(f: Flight, d: D): string | null {
+  const a = altitudeFt(f);
+  if (a == null) return null;
+  if (a === 'near-ground') return 'Near the ground';
+  const v = fmtAlt(a.ft, d);
+  return `${a.below ? 'Below ' : a.approx ? 'About ' : ''}${num(v.v)} ${v.u}`;
+}
 
 // ---------- units ----------
 
@@ -166,7 +211,9 @@ export function metric(k: MetricKey | 'landed' | 'tookoff', f: Flight, s: Settin
   switch (k) {
     case 'altitude': {
       if (p.onGround) return { key: k, label: 'Altitude', value: 'On ground', unit: null };
-      const a = fmtAlt(p.alt, d); return { key: k, label: 'Altitude', value: num(a.v), unit: a.u };
+      const al = altitudeFt(f);
+      if (al === 'near-ground' || al == null) return { key: k, label: 'Altitude', value: 'Near the ground', unit: null };
+      const a = fmtAlt(al.ft, d); return { key: k, label: al.below ? 'Altitude, below' : al.approx ? 'Altitude, about' : 'Altitude', value: num(a.v), unit: a.u };
     }
     case 'speed': { const v = fmtSpeed(p.gs, d); return { key: k, label: 'Ground speed', value: num(v.v), unit: v.u }; }
     case 'vspeed': {
@@ -195,7 +242,7 @@ export function metric(k: MetricKey | 'landed' | 'tookoff', f: Flight, s: Settin
     }
     case 'remaining': {
       const t = f.times;
-      if (!t?.eta || t.touchdown || p.onGround) return null;
+      if (!t?.eta || t.touchdown || p.onGround || t.eta - now < 30) return null; // nothing to count down
       return { key: k, label: 'To landing', value: fmtDuration(t.eta - now), unit: null };
     }
     case 'landed': {

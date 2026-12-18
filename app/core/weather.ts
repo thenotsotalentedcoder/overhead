@@ -54,5 +54,7 @@ export async function fetchWeather(icao: string): Promise<Weather | null> {
     visibilityM,
     condition: decodeWx(m.wxString),
     sky,
+    // hPa for every station (US "A3005" reports arrive converted); sanity-bounded, since it corrects altitudes
+    qnhHpa: typeof m.altim === 'number' && m.altim >= 900 && m.altim <= 1090 ? m.altim : null,
   };
 }

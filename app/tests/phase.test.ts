@@ -88,3 +88,18 @@ describe('cloudflare tiles', () => {
     expect(khi.runways.map((r: any) => r.le.id).sort()).toEqual(['07L', '07R']);
   });
 });
+
+describe('touching down before FR24 sets "on ground"', () => {
+  it('an aircraft over runway 25L at 0 ft and 112 kt, still flagged airborne, is landing (PA111, 18 Dec 2026)', () => {
+    const rw = runwaysNear(24.9065, 67.1608, 10)[0].runways.find(r => r.le.id === '25L' || r.he.id === '25L')!;
+    const end = rw.le.id === '25L' ? rw.le : rw.he;
+    const other = rw.le.id === '25L' ? rw.he : rw.le;
+    // 600 m past the 25L threshold, heading down the runway
+    const k = 0.6 / ((Math.hypot(other.lat - end.lat, (other.lon - end.lon) * Math.cos(end.lat * Math.PI / 180))) * 111.2);
+    const lat = end.lat + (other.lat - end.lat) * k, lon = end.lon + (other.lon - end.lon) * k;
+    const cur: Sample = { ts: 1000, lat, lon, alt: 0, gs: 112, track: end.hdg ?? 250, onGround: false, vs: -300 };
+    const p = inferPhase(cur, [], { airports: runwaysNear(lat, lon, 25).map(n => ({ icao: n.icao, iata: n.ap.iata, city: n.ap.city, elev: n.ap.elev, lat: n.ap.lat, lon: n.ap.lon, runways: n.runways })), originCode: 'OMDB', destinationCode: 'OPKC', takeoff: null, touchdown: null });
+    expect(p?.code).toBe('landing');
+    expect(p?.runway).toBe('25L');
+  });
+});

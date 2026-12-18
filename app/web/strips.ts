@@ -4,7 +4,7 @@
 //    move between bays as flights progress;
 //  - boxes: time · callsign with type/wake and registration · departure/destination · level · phase/runway.
 import type { AirportRef, Flight, Settings } from '../shared/types';
-import { fmtTime, trendOf, zoneFor, type Trend } from './format';
+import { altitudeFt, fmtTime, trendOf, zoneFor, type Trend } from './format';
 import { wakeCat } from './wake';
 
 export type Purpose = 'arr' | 'dep' | 'transit' | 'local';
@@ -98,7 +98,8 @@ export function stripData(f: Flight, s: Settings, now: number): StripData {
     reg: f.reg && f.reg.replace(/-/g, '') !== (f.callsign ?? '').replace(/-/g, '') ? f.reg : null,
     adep: code(f.origin),
     ades: code(f.destination),
-    level: onGround ? 'GND' : String(Math.max(0, Math.round(f.pos.alt / 100))).padStart(3, '0'),
+    // hundreds of feet, as on a strip: a flight level at/above 10,000 ft, QNH altitude below (see altitudeFt)
+    level: onGround ? 'GND' : (() => { const a = altitudeFt(f); return a == null ? 'GND' : a === 'near-ground' ? '000' : String(Math.max(0, Math.round(a.ft / 100))).padStart(3, '0'); })(),
     trend: onGround ? null : trendOf(f),
     sub,
     time,

@@ -36,15 +36,21 @@ export function enu(aLat: number, aLon: number, bLat: number, bLon: number): { e
   return { e, n };
 }
 
-/** Straight-line closest approach of a moving point to the origin within a time window. */
-export function closestApproach(pos: { e: number; n: number }, trackDeg: number, speedKt: number, windowSec: number): { km: number; inSec: number } {
+/**
+ * Straight-line closest approach of a moving point to the origin.
+ * `inSec` is the true time of closest approach (0 when moving away); `withinWindow` says whether that moment is
+ * inside the window. Beyond the window the aircraft is still approaching at the window's end: the nearest point
+ * and its time are unknown to the window, so they must not be reported (an earlier version clamped the time to
+ * the window and reported "nearest in 4 min" for aircraft 5-6 min away).
+ * `kmAtWindow` is the distance at the end of the window (used to ask "will it be inside the circle by then").
+ */
+export function closestApproach(pos: { e: number; n: number }, trackDeg: number, speedKt: number, windowSec: number): { km: number; inSec: number; withinWindow: boolean; kmAtWindow: number } {
   const v = (speedKt * 1.852) / 3600; // km/s
   const ve = v * Math.sin(toRad(trackDeg)), vn = v * Math.cos(toRad(trackDeg));
   const vv = ve * ve + vn * vn;
-  let t = vv > 0 ? -(pos.e * ve + pos.n * vn) / vv : 0;
-  t = Math.max(0, Math.min(windowSec, t));
-  const e = pos.e + ve * t, n = pos.n + vn * t;
-  return { km: Math.hypot(e, n), inSec: t };
+  const t = Math.max(0, vv > 0 ? -(pos.e * ve + pos.n * vn) / vv : 0);
+  const at = (s: number) => Math.hypot(pos.e + ve * s, pos.n + vn * s);
+  return { km: at(t), inSec: t, withinWindow: t <= windowSec, kmAtWindow: at(Math.min(t, windowSec)) };
 }
 
 export function angleDiff(a: number, b: number): number {

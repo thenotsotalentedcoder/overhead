@@ -76,10 +76,12 @@ export type Flight = {
   destination: AirportRef | null;
   pos: {
     lat: number; lon: number;
-    alt: number; // ft, barometric as reported
+    alt: number; // ft, barometric (1013.25 hPa) as reported; FR24 floors it at 0
+    altAmsl: number | null; // ft above sea level, corrected with the local QNH; null when no QNH is known
+    aglFt: number | null; // ft above the nearest airfield within 20 km (QNH-corrected when known); null elsewhere
     gs: number; // kt
     track: number; // deg
-    vs: number | null; // ft/min
+    vs: number | null; // ft/min, fitted over the last ~30 s (see core/kinematics)
     onGround: boolean;
     ts: number; // epoch s of the position report
     source: string | null; // e.g. ADS-B / MLAT
@@ -132,6 +134,7 @@ export type Weather = {
   visibilityM: number | null;
   condition: string | null; // decoded human phrase e.g. "Haze"
   sky: string | null; // e.g. "No significant cloud"
+  qnhHpa: number | null; // altimeter setting (local sea-level pressure), hPa; corrects barometric altitudes
 };
 
 export type RunwayFlow = { runway: string; towards: string; sightings: number; lastSeen: number };

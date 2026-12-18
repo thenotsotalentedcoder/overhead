@@ -12,6 +12,8 @@ export type PhaseContext = {
   destinationCode: string | null;
   takeoff: number | null;
   touchdown: number | null;
+  /** add to a barometric altitude to get altitude above sea level (from the local QNH); 0 when unknown */
+  altOffsetFt?: number;
 };
 
 const LABEL: Record<PhaseCode, string> = {
@@ -22,7 +24,7 @@ const LABEL: Record<PhaseCode, string> = {
 
 const mk = (code: PhaseCode, runway: string | null = null, label = LABEL[code]): Phase => ({ code, label, runway });
 
-type Align = { end: string; along: number; cross: number; hdgDiff: number; onRunway: boolean; airport: PhaseContext['airports'][number] };
+type Align = { end: string; along: number; cross: number; hdgDiff: number; onRunway: boolean; lenKm: number; airport: PhaseContext['airports'][number] };
 
 /** Alignment with every runway end near the aircraft. `along` > 0 means before the threshold (approach side), km. */
 function alignments(s: Sample, ctx: PhaseContext): Align[] {
@@ -37,7 +39,7 @@ function alignments(s: Sample, ctx: PhaseContext): Align[] {
         const along = -(d.e * ux + d.n * uy);
         const cross = Math.abs(d.e * uy - d.n * ux);
         const lenKm = distanceKm(end.lat, end.lon, other.lat, other.lon);
-        out.push({ end: end.id, along, cross, hdgDiff: angleDiff(s.track, hdg), onRunway: cross < 0.07 && along <= 0.05 && along >= -lenKm - 0.05, airport: ap });
+        out.push({ end: end.id, along, cross, hdgDiff: angleDiff(s.track, hdg), onRunway: cross < 0.07 && along <= 0.05 && along >= -lenKm - 0.05, lenKm, airport: ap });
       }
     }
   }
@@ -52,7 +54,20 @@ export function verticalSpeed(cur: Sample, hist: Sample[]): number | null {
   return ((cur.alt - ref.alt) / (cur.ts - ref.ts)) * 60;
 }
 
-export function inferPhase(cur: Sample, hist: Sample[], ctx: PhaseContext): Phase | null {
+/**
+ * On the ground for phase purposes: FR24's flag, or FR24 altitude at its 0 floor while at runway speed or slower on
+ * or right next to a runway. The flag lags touchdown by a few seconds (seen: 0 ft at 112 kt on Karachi 25L still
+ * flagged airborne), and FR24 never reports a real height of 0 (it floors barometric altitude there).
+ */
+export function groundedNow(s: Sample, ctx: PhaseContext): boolean {
+  if (s.onGround) return true;
+  if (s.alt > 0 || s.gs >= 200) return false;
+  if (s.gs < 60) return true; // at the 0 ft floor and slower than anything that flies: on the ground, anywhere
+  return alignments(s, ctx).some(a => a.cross < 0.25 && a.along < 1.5 && a.along > -a.lenKm - 0.5);
+}
+
+export function inferPhase(raw: Sample, hist: Sample[], ctx: PhaseContext): Phase | null {
+  const cur: Sample = groundedNow(raw, ctx) && !raw.onGround ? { ...raw, onGround: true } : raw;
   const al = alignments(cur, ctx);
   const now = cur.ts;
   const lastAirborne = [...hist].reverse().find(h => !h.onGround && h.alt > 0)?.ts ?? null;
@@ -67,6 +82,10 @@ export function inferPhase(cur: Sample, hist: Sample[], ctx: PhaseContext): Phas
       const trend = prev ? cur.gs - prev.gs : 0;
       if (sinceTouchdown < 120 || trend < -3) return mk('landing', rwy.end, `Landing, runway ${rwy.end}`);
       if (trend > 3 && !ctx.takeoff) return mk('taking-off', rwy.end, `Taking off, runway ${rwy.end}`);
+      // first sight of it at speed on the runway, no trend yet: the flight plan says which way it is going
+      const ap = rwy.airport, here = (c: string | null) => !!c && (c === ap.icao || c === ap.iata);
+      if (here(ctx.destinationCode) && !here(ctx.originCode)) return mk('landing', rwy.end, `Landing, runway ${rwy.end}`);
+      if (here(ctx.originCode) && !here(ctx.destinationCode) && !ctx.takeoff) return mk('taking-off', rwy.end, `Taking off, runway ${rwy.end}`);
       return mk('on-ground');
     }
     if (sinceTouchdown < 180) return mk('just-landed');
@@ -81,7 +100,7 @@ export function inferPhase(cur: Sample, hist: Sample[], ctx: PhaseContext): Phas
 
   const vs = verticalSpeed(cur, hist);
   const near = ctx.airports[0];
-  const agl = cur.alt - (near?.elev ?? 0);
+  const agl = cur.alt + (ctx.altOffsetFt ?? 0) - (near?.elev ?? 0);
 
   // Taking off: wheels-up within the last ~90 s, still low.
   const wheelsUp = ctx.takeoff ?? (lastGround && lastAirborne ? lastGround : null);

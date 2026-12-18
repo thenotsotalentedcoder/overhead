@@ -1,7 +1,11 @@
 // Shared live tracking: one poll per distinct watched area, fanned out to every screen watching it.
 // No timers in here: the PC server drives it with setTimeout, the Cloudflare Durable Object with alarms.
 import { fetchArea, fetchFollow, fetchDetail, sourceLabel, type Detail, type FeedRow, HttpError, proxiedImage } from './fr24';
-import { inferPhase, type Sample, type PhaseContext } from './phase';
+import { inferPhase, groundedNow, type Sample, type PhaseContext } from './phase';
+import { stablePhase, forgetPhase } from './phaseState';
+import { kinematics, predictable, pressureAltitudeOf, type Kin } from './kinematics';
+import { sanitize } from './sanity';
+import { fetchWeather } from './weather';
 import { runwaysNear, airportByCode, toRef } from './geodata';
 import { airlineForFlight, inferAirlineIcao } from './logos';
 import { distanceKm, bearingDeg, elevationDeg, enu, closestApproach, destination } from '../shared/geo';
@@ -64,11 +68,14 @@ export async function pumpDetails(max = 4): Promise<void> {
   }
 }
 
+/** Tests only: forget all per-flight history and details. */
+export function resetTrackerCaches() { details.clear(); history.clear(); detailQueue.length = 0; }
+
 /** Drop stale caches. Call every few minutes. */
 export function evictCaches() {
   const now = Date.now();
   for (const [id, d] of details) if (now - d.fetchedAt > 60 * 60e3) details.delete(id);
-  for (const [id, h] of history) if (!h.length || now / 1000 - h[h.length - 1].ts > HISTORY_SEC) history.delete(id);
+  for (const [id, h] of history) if (!h.length || now / 1000 - h[h.length - 1].ts > HISTORY_SEC) { history.delete(id); forgetPhase(id); }
 }
 
 // ---- area ----
@@ -80,6 +87,22 @@ export function areaKey(t: TrackingSettings): string {
     p: t.pins.map(p => `${p.kind}:${p.query}`), al: t.afterLanding, pref: t.preference, m: t.mode, ew: t.earlyWarning,
   });
 }
+
+/**
+ * In the airport's arrival or departure airspace, where aircraft fly curved procedures and are vectored, so a
+ * straight line says nothing about where they will be: arrivals below FL200 within 120 km of their destination
+ * (big hubs hold and vector from there: a Heathrow arrival at 10,100 ft turned away from a straight-line "near you
+ * in 3 min"), departures below FL150 within 80 km of their origin.
+ */
+function inTerminalArea(row: FeedRow): boolean {
+  if (row.onGround) return false;
+  const dist = (code: string | null) => { const ap = code ? airportByCode(code) : null; return ap ? distanceKm(ap.lat, ap.lon, row.lat, row.lon) : Infinity; };
+  if (row.alt < 20000 && dist(row.to) < 120) return true;
+  if (row.alt < 15000 && dist(row.from) < 80) return true;
+  return false;
+}
+
+const sampleOf = (row: FeedRow): Sample => ({ ts: row.ts, lat: row.lat, lon: row.lon, alt: row.alt, gs: row.gs, track: row.track, onGround: row.onGround, vs: row.vs });
 
 const resolveCode = (iata: string | null, icao: string | null, fallback?: string | null) => icao ?? iata ?? fallback ?? null;
 
@@ -98,8 +121,25 @@ export class Area {
   pinRows = new Map<string, FeedRow[]>();
   pinLanded = new Map<string, number>(); // pin key -> epoch s when landing was detected
   last: Snapshot | null = null;
+  /** local pressure from the nearest airport's METAR, to turn barometric altitudes into real ones */
+  qnh: { icao: string; hPa: number; at: number } | null = null;
+  private qnhTried = 0;
 
   constructor(public key: string, public t: TrackingSettings) {}
+
+  /** Refresh the area's QNH every 20 min (METARs are half-hourly); forget it after 3 h without a report. */
+  private async refreshQnh() {
+    const now = Date.now();
+    if (this.qnh && now - this.qnh.at > 3 * 3600e3) this.qnh = null;
+    if (now - this.qnhTried < 20 * 60e3) return;
+    this.qnhTried = now;
+    const ap = runwaysNear(this.t.centre.lat, this.t.centre.lon, 60)[0];
+    if (!ap) return;
+    try {
+      const w = await fetchWeather(ap.icao);
+      if (w?.qnhHpa != null) this.qnh = { icao: ap.icao, hPa: w.qnhHpa, at: now };
+    } catch { /* keep the last value until it is 3 h old */ }
+  }
 
   /** One poll of FR24 for this area. Sets `backoff` / `nextPollAt` for the caller's scheduler. */
   async poll(): Promise<void> {
@@ -112,10 +152,12 @@ export class Area {
       const e = destination(lat, lon, 90, rKm).lon, w = destination(lat, lon, 270, rKm).lon;
       const [rows, ...pins] = await Promise.all([
         fetchArea(n, s, w, e),
+        this.refreshQnh().then(() => null) as Promise<null>,
         ...this.t.pins.slice(0, 5).map(p => fetchFollow(p.kind, p.query).catch(() => null)),
       ]);
       this.rows = rows;
-      this.t.pins.slice(0, 5).forEach((p, i) => { if (pins[i]) this.pinRows.set(`${p.kind}:${p.query}`, pins[i]!); });
+      const pinRows = pins.slice(1) as (FeedRow[] | null)[];
+      this.t.pins.slice(0, 5).forEach((p, i) => { if (pinRows[i]) this.pinRows.set(`${p.kind}:${p.query}`, pinRows[i]!); });
       this.status = { state: 'live', lastSuccess: Date.now(), lastAttempt: this.status.lastAttempt, error: null, pollMs: config.pollMs };
       this.backoff = config.pollMs;
     } catch (err) {
@@ -142,7 +184,12 @@ export class Area {
     const obs = t.viewer ?? t.centre;
     const from: 'viewer' | 'centre' = t.viewer ? 'viewer' : 'centre';
     const fromLabel = t.viewer ? 'you' : t.mode === 'airport' && t.airport ? (t.airport.iata ?? t.airport.name ?? 'the airport') : 'the map pin';
-    const obsElevFt = 50; // observer height above the reference (Karachi is near sea level; FR24 altitudes are barometric)
+    // The observer's ground height: the nearest airport's elevation is the best free estimate (same terrain
+    // within a city); sea level when there is none nearby.
+    const obsElevFt = runwaysNear(obs.lat, obs.lon, 40)[0]?.ap.elev ?? 0;
+    // Barometric -> above sea level: the area's QNH (0 offset when unknown, i.e. altitudes stay barometric).
+    const altOffsetFt = this.qnh ? -pressureAltitudeOf(this.qnh.hPa) : 0;
+    const kinOf = (row: FeedRow): Kin => kinematics(sampleOf(row), (history.get(row.id) ?? []).filter(h => h.ts < row.ts));
 
     if (this.status.state === 'outage') {
       return { type: 'snapshot', areaKey: this.key, serverTime: Date.now(), status: this.status, flights: [], totalInCircle: 0 };
@@ -159,8 +206,10 @@ export class Area {
       if (dc > t.radiusKm) {
         // Early warning: airborne, heading in, and predicted to pass inside the circle within 2 minutes.
         if (!t.earlyWarning || row.onGround || row.gs < 60) continue;
+        if (!predictable(sampleOf(row), kinOf(row), now - row.ts)) continue;
+        if (inTerminalArea(row)) continue;
         const cpa = closestApproach(enu(t.centre.lat, t.centre.lon, row.lat, row.lon), row.track, row.gs, 120);
-        if (cpa.km > t.radiusKm || cpa.inSec <= 0) continue;
+        if (cpa.kmAtWindow > t.radiusKm || cpa.inSec <= 0) continue; // inside the circle within 2 minutes
         incoming.add(row.id);
         seen.set(row.id, { row, pinned: false });
         continue;
@@ -183,7 +232,8 @@ export class Area {
 
     const flights: Flight[] = [];
     for (const { row, pinned } of seen.values()) {
-      pushHistory(row.id, { ts: row.ts, lat: row.lat, lon: row.lon, alt: row.alt, gs: row.gs, track: row.track, onGround: row.onGround, vs: row.vs });
+      const kin = kinOf(row); // from the history before this position
+      pushHistory(row.id, sampleOf(row));
       wantDetail(row.id, pinned ? 60e3 : 120e3);
       const d = details.get(row.id);
 
@@ -196,28 +246,45 @@ export class Area {
         destinationCode: resolveCode(d?.destination?.iata ?? null, d?.destination?.icao ?? null, row.to),
         takeoff: d?.times.takeoff ?? null,
         touchdown: d?.times.touchdown ?? null,
+        altOffsetFt: row.alt < 18000 ? altOffsetFt : 0,
       };
       const hist = history.get(row.id) ?? [];
-      const cur: Sample = { ts: row.ts, lat: row.lat, lon: row.lon, alt: row.alt, gs: row.gs, track: row.track, onGround: row.onGround, vs: row.vs };
-      const phase = inferPhase(cur, hist.filter(h => h.ts < row.ts), ctx);
+      const cur: Sample = { ...sampleOf(row), vs: kin.vs };
+      const ground = groundedNow(cur, ctx);
+      const phase = stablePhase(row.id, inferPhase(cur, hist.filter(h => h.ts < row.ts), ctx), row.ts, ground, ground ? 0 : kin.vs);
 
       // FR24 posts actual takeoff/landing times with a lag. When we watched the air/ground transition ourselves,
       // use it: that is the same ADS-B on-ground flag FR24 derives its times from (accurate to one poll).
       let times = d ? { ...d.times } : null;
       const all = [...hist.filter(h => h.ts < row.ts), cur];
-      if (times && !times.touchdown && cur.onGround) {
+      if (times && !times.touchdown && ground) {
         for (let i = all.length - 1; i > 0; i--) if (all[i].onGround && !all[i - 1].onGround) { times.touchdown = all[i].ts; break; }
       }
-      if (times && !times.takeoff && !cur.onGround) {
+      if (times && !times.takeoff && !ground) {
         for (let i = 1; i < all.length; i++) if (!all[i].onGround && all[i - 1].onGround) { times.takeoff = all[i].ts; break; }
       }
 
-      // Geometry from the observer.
-      const dist = distanceKm(obs.lat, obs.lon, row.lat, row.lon);
-      const brg = bearingDeg(obs.lat, obs.lon, row.lat, row.lon);
-      const elev = row.onGround ? -90 : elevationDeg(dist, row.alt - obsElevFt);
-      const rel = enu(obs.lat, obs.lon, row.lat, row.lon);
-      const cpa = row.onGround || row.gs < 30 ? null : closestApproach(rel, row.track, row.gs, LOOKAHEAD_S);
+      // Geometry from the observer. Positions arrive several seconds late: a steady aircraft is moved on to
+      // "now" along its track (dead reckoning); a turning or changing one is left where it was reported.
+      const ageSec = Math.max(0, now - row.ts);
+      const steady = !ground && predictable(cur, kin, ageSec);
+      const at = steady && ageSec > 0.5 ? destination(row.lat, row.lon, row.track, (row.gs * 1.852 * ageSec) / 3600) : { lat: row.lat, lon: row.lon };
+      // Altitude is not projected forward: near the ground a few seconds of descent rate would overshoot it.
+      const altNow = row.alt;
+      const altAmsl = this.qnh ? Math.max(0, altNow + altOffsetFt) : null;
+      // Height above the nearest airfield (within 20 km), the honest basis for "near the ground"
+      const field = near.find(a => distanceKm(a.lat, a.lon, row.lat, row.lon) < 20);
+      const aglFt = !ground && field?.elev != null ? (altAmsl ?? altNow) - field.elev : null;
+      const dist = distanceKm(obs.lat, obs.lon, at.lat, at.lon);
+      const brg = bearingDeg(obs.lat, obs.lon, at.lat, at.lon);
+      const elev = ground ? -90 : elevationDeg(dist, (altAmsl ?? altNow) - obsElevFt);
+      const rel = enu(obs.lat, obs.lon, at.lat, at.lon);
+      // "When will it be nearest" only for a steady path, and never for take-off / landing.
+      const terminal = !!phase && ['taking-off', 'final', 'landing', 'just-landed'].includes(phase.code);
+      // Not in an airport's arrival/departure area either: there aircraft follow curved procedures (downwind,
+      // base, SIDs), and a straight line was measured to be wrong (replay bench, Dubai and Karachi tracks).
+      const cpaRaw = steady && !terminal && !inTerminalArea(row) ? closestApproach(rel, row.track, row.gs, LOOKAHEAD_S) : null;
+      const cpa = cpaRaw && cpaRaw.withinWindow ? cpaRaw : null;
       const approaching = !!cpa && cpa.inSec > 0 && cpa.km < dist - 0.2;
 
       // FR24's airline field is the operator; the flight number belongs to the marketing airline.
@@ -227,18 +294,17 @@ export class Area {
 
       // Priority bucket.
       let rank: number, rankReason: string;
-      const ground = row.onGround;
       if (pinned) { rank = 0; rankReason = 'pinned'; }
       else if (incoming.has(row.id)) { rank = 1; rankReason = 'incoming'; }
       else if (!ground && elev >= OVERHEAD_DEG) { rank = 1; rankReason = 'overhead'; }
-      else if (!ground && approaching && cpa!.km <= APPROACH_KM) { rank = 1; rankReason = 'approaching you'; }
+      else if (!ground && !incoming.has(row.id) && approaching && cpa!.km <= APPROACH_KM) { rank = 1; rankReason = 'approaching you'; }
       else if (phase && ['taking-off', 'landing', 'final', 'just-landed'].includes(phase.code)) { rank = 2; rankReason = 'takeoff or landing'; }
       else if (!ground) { rank = 3; rankReason = 'airborne'; }
       else if (row.gs >= 4) { rank = 4; rankReason = 'taxiing'; }
       else { rank = 5; rankReason = 'stationary'; }
       if (t.preference === 'airport-activity' && rank === 2) rank = 0.5;
 
-      flights.push({
+      flights.push(sanitize({
         id: row.id,
         hex: d?.hex ?? row.hex,
         reg: d?.reg ?? row.reg,
@@ -250,7 +316,7 @@ export class Area {
         operatedBy,
         origin: airportFromDetail(d?.origin ?? null, row.from),
         destination: airportFromDetail(d?.destination ?? null, row.to),
-        pos: { lat: row.lat, lon: row.lon, alt: row.alt, gs: row.gs, track: row.track, vs: row.vs, onGround: row.onGround, ts: row.ts, source: sourceLabel(row.radar) },
+        pos: { lat: row.lat, lon: row.lon, alt: row.alt, altAmsl: altAmsl == null ? null : Math.round(altAmsl), aglFt: aglFt == null ? null : Math.round(aglFt), gs: row.gs, track: row.track, vs: ground ? 0 : kin.vs, onGround: ground, ts: row.ts, source: sourceLabel(row.radar) },
         geom: {
           from, fromLabel, distKm: dist, bearing: brg, elevation: elev, approaching,
           closestKm: cpa ? cpa.km : null, closestInSec: cpa ? cpa.inSec : null,
@@ -261,7 +327,7 @@ export class Area {
         pinned,
         rank,
         rankReason,
-      });
+      }, now, ground));
     }
 
     // Order: bucket, then soonest closest approach / nearest.

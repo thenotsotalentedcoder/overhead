@@ -9,7 +9,7 @@ const DOH: AirportRef = { ...DXB, iata: 'DOH', icao: 'OTHH', city: 'Doha' };
 const base: Flight = {
   id: 'x', hex: null, reg: 'A6-EGO', typeCode: 'B77W', model: null, callsign: 'UAE600', flightNumber: 'EK600', airline: null, operatedBy: null,
   origin: DXB, destination: KHI,
-  pos: { lat: 24.9, lon: 67.1, alt: 3400, gs: 168, track: 250, vs: -700, onGround: false, ts: 0, source: 'ADS-B' },
+  pos: { lat: 24.9, lon: 67.1, alt: 3400, altAmsl: null, aglFt: null, gs: 168, track: 250, vs: -700, onGround: false, ts: 0, source: 'ADS-B' },
   geom: { from: 'centre', fromLabel: 'KHI', distKm: 9, bearing: 45, elevation: 10, approaching: true, closestKm: null, closestInSec: null },
   phase: { code: 'approach', label: 'On approach', runway: null }, times: { scheduledDeparture: null, scheduledArrival: null, takeoff: 1000, touchdown: null, estimatedDeparture: null, eta: 5000 },
   photo: null, pinned: false, rank: 3, rankReason: 'airborne',
